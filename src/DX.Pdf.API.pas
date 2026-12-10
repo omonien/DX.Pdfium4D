@@ -212,97 +212,121 @@ type
     JavaScriptPlatform: Pointer;
   end;
 
+// On Windows all imports are delay loaded, so the application can decide
+// which pdfium.dll gets loaded (e.g. via SetDllDirectory or LoadLibrary)
+// before the first PDFium call. "delayed" is Windows specific (W1002).
+{$WARN SYMBOL_PLATFORM OFF}
+
 // Library initialization and cleanup
-procedure FPDF_InitLibrary; cdecl; external PDFIUM_DLL;
-procedure FPDF_InitLibraryWithConfig(const AConfig: PFPDF_LIBRARY_CONFIG); cdecl; external PDFIUM_DLL;
-procedure FPDF_DestroyLibrary; cdecl; external PDFIUM_DLL;
+procedure FPDF_InitLibrary; cdecl; external PDFIUM_DLL {$IFDEF MSWINDOWS}delayed{$ENDIF};
+procedure FPDF_InitLibraryWithConfig(const AConfig: PFPDF_LIBRARY_CONFIG); cdecl; external PDFIUM_DLL {$IFDEF MSWINDOWS}delayed{$ENDIF};
+procedure FPDF_DestroyLibrary; cdecl; external PDFIUM_DLL {$IFDEF MSWINDOWS}delayed{$ENDIF};
 
 // Error handling
-function FPDF_GetLastError: FPDF_DWORD; cdecl; external PDFIUM_DLL;
+function FPDF_GetLastError: FPDF_DWORD; cdecl; external PDFIUM_DLL {$IFDEF MSWINDOWS}delayed{$ENDIF};
 
 // Document functions
-function FPDF_LoadDocument(const AFilePath: FPDF_STRING; const APassword: FPDF_BYTESTRING): FPDF_DOCUMENT; cdecl; external PDFIUM_DLL;
-function FPDF_LoadMemDocument(const ADataBuf: Pointer; ASize: Integer; const APassword: FPDF_BYTESTRING): FPDF_DOCUMENT; cdecl; external PDFIUM_DLL;
-function FPDF_LoadCustomDocument(pFileAccess: PFPDF_FILEACCESS; const APassword: FPDF_BYTESTRING): FPDF_DOCUMENT; cdecl; external PDFIUM_DLL;
-procedure FPDF_CloseDocument(ADocument: FPDF_DOCUMENT); cdecl; external PDFIUM_DLL;
-function FPDF_GetPageCount(ADocument: FPDF_DOCUMENT): Integer; cdecl; external PDFIUM_DLL;
-function FPDF_GetFileVersion(ADocument: FPDF_DOCUMENT; var AFileVersion: Integer): FPDF_BOOL; cdecl; external PDFIUM_DLL;
-function FPDF_GetPageSizeByIndex(ADocument: FPDF_DOCUMENT; APageIndex: Integer; out AWidth: Double; out AHeight: Double): FPDF_BOOL; cdecl; external PDFIUM_DLL;
-function FPDF_GetMetaText(ADocument: FPDF_DOCUMENT; const ATag: FPDF_BYTESTRING; ABuffer: Pointer; ABufLen: FPDF_DWORD): FPDF_DWORD; cdecl; external PDFIUM_DLL;
+function FPDF_LoadDocument(const AFilePath: FPDF_STRING; const APassword: FPDF_BYTESTRING): FPDF_DOCUMENT; cdecl; external PDFIUM_DLL {$IFDEF MSWINDOWS}delayed{$ENDIF};
+function FPDF_LoadMemDocument(const ADataBuf: Pointer; ASize: Integer; const APassword: FPDF_BYTESTRING): FPDF_DOCUMENT; cdecl; external PDFIUM_DLL {$IFDEF MSWINDOWS}delayed{$ENDIF};
+function FPDF_LoadCustomDocument(pFileAccess: PFPDF_FILEACCESS; const APassword: FPDF_BYTESTRING): FPDF_DOCUMENT; cdecl; external PDFIUM_DLL {$IFDEF MSWINDOWS}delayed{$ENDIF};
+procedure FPDF_CloseDocument(ADocument: FPDF_DOCUMENT); cdecl; external PDFIUM_DLL {$IFDEF MSWINDOWS}delayed{$ENDIF};
+function FPDF_GetPageCount(ADocument: FPDF_DOCUMENT): Integer; cdecl; external PDFIUM_DLL {$IFDEF MSWINDOWS}delayed{$ENDIF};
+function FPDF_GetFileVersion(ADocument: FPDF_DOCUMENT; var AFileVersion: Integer): FPDF_BOOL; cdecl; external PDFIUM_DLL {$IFDEF MSWINDOWS}delayed{$ENDIF};
+function FPDF_GetPageSizeByIndex(ADocument: FPDF_DOCUMENT; APageIndex: Integer; out AWidth: Double; out AHeight: Double): FPDF_BOOL; cdecl; external PDFIUM_DLL {$IFDEF MSWINDOWS}delayed{$ENDIF};
+function FPDF_GetMetaText(ADocument: FPDF_DOCUMENT; const ATag: FPDF_BYTESTRING; ABuffer: Pointer; ABufLen: FPDF_DWORD): FPDF_DWORD; cdecl; external PDFIUM_DLL {$IFDEF MSWINDOWS}delayed{$ENDIF};
 
 // Page functions (fpdfview.h)
-function FPDF_LoadPage(ADocument: FPDF_DOCUMENT; APageIndex: Integer): FPDF_PAGE; cdecl; external PDFIUM_DLL;
-procedure FPDF_ClosePage(APage: FPDF_PAGE); cdecl; external PDFIUM_DLL;
-function FPDF_GetPageWidth(APage: FPDF_PAGE): Double; cdecl; external PDFIUM_DLL;
-function FPDF_GetPageHeight(APage: FPDF_PAGE): Double; cdecl; external PDFIUM_DLL;
+function FPDF_LoadPage(ADocument: FPDF_DOCUMENT; APageIndex: Integer): FPDF_PAGE; cdecl; external PDFIUM_DLL {$IFDEF MSWINDOWS}delayed{$ENDIF};
+procedure FPDF_ClosePage(APage: FPDF_PAGE); cdecl; external PDFIUM_DLL {$IFDEF MSWINDOWS}delayed{$ENDIF};
+function FPDF_GetPageWidth(APage: FPDF_PAGE): Double; cdecl; external PDFIUM_DLL {$IFDEF MSWINDOWS}delayed{$ENDIF};
+function FPDF_GetPageHeight(APage: FPDF_PAGE): Double; cdecl; external PDFIUM_DLL {$IFDEF MSWINDOWS}delayed{$ENDIF};
 
 // Page edit functions (fpdf_edit.h)
-function FPDFPage_GetRotation(APage: FPDF_PAGE): Integer; cdecl; external PDFIUM_DLL;
+function FPDFPage_GetRotation(APage: FPDF_PAGE): Integer; cdecl; external PDFIUM_DLL {$IFDEF MSWINDOWS}delayed{$ENDIF};
 
 // Bitmap functions
-function FPDFBitmap_Create(AWidth: Integer; AHeight: Integer; AAlpha: Integer): FPDF_BITMAP; cdecl; external PDFIUM_DLL;
-function FPDFBitmap_CreateEx(AWidth: Integer; AHeight: Integer; AFormat: Integer; AFirstScan: Pointer; AStride: Integer): FPDF_BITMAP; cdecl; external PDFIUM_DLL;
-procedure FPDFBitmap_Destroy(ABitmap: FPDF_BITMAP); cdecl; external PDFIUM_DLL;
-function FPDFBitmap_GetBuffer(ABitmap: FPDF_BITMAP): Pointer; cdecl; external PDFIUM_DLL;
-function FPDFBitmap_GetWidth(ABitmap: FPDF_BITMAP): Integer; cdecl; external PDFIUM_DLL;
-function FPDFBitmap_GetHeight(ABitmap: FPDF_BITMAP): Integer; cdecl; external PDFIUM_DLL;
-function FPDFBitmap_GetStride(ABitmap: FPDF_BITMAP): Integer; cdecl; external PDFIUM_DLL;
-procedure FPDFBitmap_FillRect(ABitmap: FPDF_BITMAP; ALeft: Integer; ATop: Integer; AWidth: Integer; AHeight: Integer; AColor: FPDF_DWORD); cdecl; external PDFIUM_DLL;
+function FPDFBitmap_Create(AWidth: Integer; AHeight: Integer; AAlpha: Integer): FPDF_BITMAP; cdecl; external PDFIUM_DLL {$IFDEF MSWINDOWS}delayed{$ENDIF};
+function FPDFBitmap_CreateEx(AWidth: Integer; AHeight: Integer; AFormat: Integer; AFirstScan: Pointer; AStride: Integer): FPDF_BITMAP; cdecl; external PDFIUM_DLL {$IFDEF MSWINDOWS}delayed{$ENDIF};
+procedure FPDFBitmap_Destroy(ABitmap: FPDF_BITMAP); cdecl; external PDFIUM_DLL {$IFDEF MSWINDOWS}delayed{$ENDIF};
+function FPDFBitmap_GetBuffer(ABitmap: FPDF_BITMAP): Pointer; cdecl; external PDFIUM_DLL {$IFDEF MSWINDOWS}delayed{$ENDIF};
+function FPDFBitmap_GetWidth(ABitmap: FPDF_BITMAP): Integer; cdecl; external PDFIUM_DLL {$IFDEF MSWINDOWS}delayed{$ENDIF};
+function FPDFBitmap_GetHeight(ABitmap: FPDF_BITMAP): Integer; cdecl; external PDFIUM_DLL {$IFDEF MSWINDOWS}delayed{$ENDIF};
+function FPDFBitmap_GetStride(ABitmap: FPDF_BITMAP): Integer; cdecl; external PDFIUM_DLL {$IFDEF MSWINDOWS}delayed{$ENDIF};
+procedure FPDFBitmap_FillRect(ABitmap: FPDF_BITMAP; ALeft: Integer; ATop: Integer; AWidth: Integer; AHeight: Integer; AColor: FPDF_DWORD); cdecl; external PDFIUM_DLL {$IFDEF MSWINDOWS}delayed{$ENDIF};
 
 // Rendering functions
-procedure FPDF_RenderPageBitmap(ABitmap: FPDF_BITMAP; APage: FPDF_PAGE; AStartX: Integer; AStartY: Integer; ASizeX: Integer; ASizeY: Integer; ARotate: Integer; AFlags: Integer); cdecl; external PDFIUM_DLL;
+procedure FPDF_RenderPageBitmap(ABitmap: FPDF_BITMAP; APage: FPDF_PAGE; AStartX: Integer; AStartY: Integer; ASizeX: Integer; ASizeY: Integer; ARotate: Integer; AFlags: Integer); cdecl; external PDFIUM_DLL {$IFDEF MSWINDOWS}delayed{$ENDIF};
+
+// Coordinate conversion (fpdfview.h).
+// FPDF_CALLCONV is empty for consumers (stdcall only when PDFium itself is
+// built with FPDFSDK_EXPORTS), so these follow the unit's cdecl binding.
+// Signatures verified against public/fpdfview.h:
+//   FPDF_BOOL FPDF_DeviceToPage(FPDF_PAGE page, int start_x, int start_y,
+//       int size_x, int size_y, int rotate, int device_x, int device_y,
+//       double* page_x, double* page_y);
+//   FPDF_BOOL FPDF_PageToDevice(FPDF_PAGE page, int start_x, int start_y,
+//       int size_x, int size_y, int rotate, double page_x, double page_y,
+//       int* device_x, int* device_y);
+// start_*/size_* must match the values passed to FPDF_RenderPageBitmap.
+// Page space is bottom-up (origin at the left-bottom of the page).
+function FPDF_DeviceToPage(APage: FPDF_PAGE; AStartX, AStartY, ASizeX, ASizeY, ARotate: Integer;
+  ADeviceX, ADeviceY: Integer; out APageX, APageY: Double): FPDF_BOOL; cdecl; external PDFIUM_DLL {$IFDEF MSWINDOWS}delayed{$ENDIF};
+function FPDF_PageToDevice(APage: FPDF_PAGE; AStartX, AStartY, ASizeX, ASizeY, ARotate: Integer;
+  APageX, APageY: Double; out ADeviceX, ADeviceY: Integer): FPDF_BOOL; cdecl; external PDFIUM_DLL {$IFDEF MSWINDOWS}delayed{$ENDIF};
 
 {$IFDEF MSWINDOWS}
-procedure FPDF_RenderPage(ADC: HDC; APage: FPDF_PAGE; AStartX: Integer; AStartY: Integer; ASizeX: Integer; ASizeY: Integer; ARotate: Integer; AFlags: Integer); cdecl; external PDFIUM_DLL;
+procedure FPDF_RenderPage(ADC: HDC; APage: FPDF_PAGE; AStartX: Integer; AStartY: Integer; ASizeX: Integer; ASizeY: Integer; ARotate: Integer; AFlags: Integer); cdecl; external PDFIUM_DLL {$IFDEF MSWINDOWS}delayed{$ENDIF};
 {$ENDIF}
 
 // Text functions
-function FPDFText_LoadPage(APage: FPDF_PAGE): FPDF_TEXTPAGE; cdecl; external PDFIUM_DLL;
-procedure FPDFText_ClosePage(ATextPage: FPDF_TEXTPAGE); cdecl; external PDFIUM_DLL;
-function FPDFText_CountChars(ATextPage: FPDF_TEXTPAGE): Integer; cdecl; external PDFIUM_DLL;
-function FPDFText_GetUnicode(ATextPage: FPDF_TEXTPAGE; AIndex: Integer): Cardinal; cdecl; external PDFIUM_DLL;
-function FPDFText_GetText(ATextPage: FPDF_TEXTPAGE; AStartIndex: Integer; ACount: Integer; AResult: PWideChar): Integer; cdecl; external PDFIUM_DLL;
+function FPDFText_LoadPage(APage: FPDF_PAGE): FPDF_TEXTPAGE; cdecl; external PDFIUM_DLL {$IFDEF MSWINDOWS}delayed{$ENDIF};
+procedure FPDFText_ClosePage(ATextPage: FPDF_TEXTPAGE); cdecl; external PDFIUM_DLL {$IFDEF MSWINDOWS}delayed{$ENDIF};
+function FPDFText_CountChars(ATextPage: FPDF_TEXTPAGE): Integer; cdecl; external PDFIUM_DLL {$IFDEF MSWINDOWS}delayed{$ENDIF};
+function FPDFText_GetUnicode(ATextPage: FPDF_TEXTPAGE; AIndex: Integer): Cardinal; cdecl; external PDFIUM_DLL {$IFDEF MSWINDOWS}delayed{$ENDIF};
+function FPDFText_GetText(ATextPage: FPDF_TEXTPAGE; AStartIndex: Integer; ACount: Integer; AResult: PWideChar): Integer; cdecl; external PDFIUM_DLL {$IFDEF MSWINDOWS}delayed{$ENDIF};
 
-function FPDFText_GetCharBox(ATextPage: FPDF_TEXTPAGE; AIndex: Integer; var ALeft, ARight, ABottom, ATop: Double): Boolean; cdecl; external PDFIUM_DLL;
-function FPDFText_GetCharIndexAtPos(ATextPage: FPDF_TEXTPAGE; AX, AY, AXTolerance, AYTolerance: Double): Integer; cdecl; external PDFIUM_DLL;
-function FPDFText_GetRect(ATextPage: FPDF_TEXTPAGE; AIndex: Integer; var ALeft, ATop, ARight, ABottom: Double): Boolean; cdecl; external PDFIUM_DLL;
+function FPDFText_GetCharBox(ATextPage: FPDF_TEXTPAGE; AIndex: Integer; var ALeft, ARight, ABottom, ATop: Double): Boolean; cdecl; external PDFIUM_DLL {$IFDEF MSWINDOWS}delayed{$ENDIF};
+function FPDFText_GetCharIndexAtPos(ATextPage: FPDF_TEXTPAGE; AX, AY, AXTolerance, AYTolerance: Double): Integer; cdecl; external PDFIUM_DLL {$IFDEF MSWINDOWS}delayed{$ENDIF};
+function FPDFText_GetRect(ATextPage: FPDF_TEXTPAGE; AIndex: Integer; var ALeft, ATop, ARight, ABottom: Double): Boolean; cdecl; external PDFIUM_DLL {$IFDEF MSWINDOWS}delayed{$ENDIF};
 
-function FPDFText_FindStart(ATextPage: FPDF_TEXTPAGE; AFindwhat: PWideChar; AFlags: FPDF_DWORD; AStartIndex: Integer): FPDF_SCHHANDLE; cdecl; external PDFIUM_DLL;
-function FPDFText_FindNext(ASchHandle: FPDF_SCHHANDLE): Boolean; cdecl; external PDFIUM_DLL;
-function FPDFText_FindPrev(ASchHandle: FPDF_SCHHANDLE): Boolean; cdecl; external PDFIUM_DLL;
-function FPDFText_GetSchResultIndex(ASchHandle: FPDF_SCHHANDLE): Integer; cdecl; external PDFIUM_DLL;
-function FPDFText_GetSchCount(ASchHandle: FPDF_SCHHANDLE): Integer; cdecl; external PDFIUM_DLL;
-procedure FPDFText_FindClose(ASchHandle: FPDF_SCHHANDLE); cdecl; external PDFIUM_DLL;
+function FPDFText_FindStart(ATextPage: FPDF_TEXTPAGE; AFindwhat: PWideChar; AFlags: FPDF_DWORD; AStartIndex: Integer): FPDF_SCHHANDLE; cdecl; external PDFIUM_DLL {$IFDEF MSWINDOWS}delayed{$ENDIF};
+function FPDFText_FindNext(ASchHandle: FPDF_SCHHANDLE): Boolean; cdecl; external PDFIUM_DLL {$IFDEF MSWINDOWS}delayed{$ENDIF};
+function FPDFText_FindPrev(ASchHandle: FPDF_SCHHANDLE): Boolean; cdecl; external PDFIUM_DLL {$IFDEF MSWINDOWS}delayed{$ENDIF};
+function FPDFText_GetSchResultIndex(ASchHandle: FPDF_SCHHANDLE): Integer; cdecl; external PDFIUM_DLL {$IFDEF MSWINDOWS}delayed{$ENDIF};
+function FPDFText_GetSchCount(ASchHandle: FPDF_SCHHANDLE): Integer; cdecl; external PDFIUM_DLL {$IFDEF MSWINDOWS}delayed{$ENDIF};
+procedure FPDFText_FindClose(ASchHandle: FPDF_SCHHANDLE); cdecl; external PDFIUM_DLL {$IFDEF MSWINDOWS}delayed{$ENDIF};
 
-function FPDFText_CountRects(ATextPage: FPDF_TEXTPAGE; AStartIndex, ACount: Integer): Integer; cdecl; external PDFIUM_DLL;
-function FPDFText_GetBoundedText(ATextPage: FPDF_TEXTPAGE; ALeft, ATop, ARight, ABottom: Double; ABuffer: PWideChar; ABufLen: Integer): Integer; cdecl; external PDFIUM_DLL;
+function FPDFText_CountRects(ATextPage: FPDF_TEXTPAGE; AStartIndex, ACount: Integer): Integer; cdecl; external PDFIUM_DLL {$IFDEF MSWINDOWS}delayed{$ENDIF};
+function FPDFText_GetBoundedText(ATextPage: FPDF_TEXTPAGE; ALeft, ATop, ARight, ABottom: Double; ABuffer: PWideChar; ABufLen: Integer): Integer; cdecl; external PDFIUM_DLL {$IFDEF MSWINDOWS}delayed{$ENDIF};
 
 // Bookmark functions
-function FPDFBookmark_GetFirstChild(ADocument: FPDF_DOCUMENT; ABookmark: FPDF_BOOKMARK): FPDF_BOOKMARK; cdecl; external PDFIUM_DLL;
-function FPDFBookmark_GetNextSibling(ADocument: FPDF_DOCUMENT; ABookmark: FPDF_BOOKMARK): FPDF_BOOKMARK; cdecl; external PDFIUM_DLL;
-function FPDFBookmark_GetTitle(ABookmark: FPDF_BOOKMARK; ABuffer: Pointer; ABufLen: FPDF_DWORD): FPDF_DWORD; cdecl; external PDFIUM_DLL;
-function FPDFBookmark_GetDest(ADocument: FPDF_DOCUMENT; ABookmark: FPDF_BOOKMARK): FPDF_DEST; cdecl; external PDFIUM_DLL;
+function FPDFBookmark_GetFirstChild(ADocument: FPDF_DOCUMENT; ABookmark: FPDF_BOOKMARK): FPDF_BOOKMARK; cdecl; external PDFIUM_DLL {$IFDEF MSWINDOWS}delayed{$ENDIF};
+function FPDFBookmark_GetNextSibling(ADocument: FPDF_DOCUMENT; ABookmark: FPDF_BOOKMARK): FPDF_BOOKMARK; cdecl; external PDFIUM_DLL {$IFDEF MSWINDOWS}delayed{$ENDIF};
+function FPDFBookmark_GetTitle(ABookmark: FPDF_BOOKMARK; ABuffer: Pointer; ABufLen: FPDF_DWORD): FPDF_DWORD; cdecl; external PDFIUM_DLL {$IFDEF MSWINDOWS}delayed{$ENDIF};
+function FPDFBookmark_GetDest(ADocument: FPDF_DOCUMENT; ABookmark: FPDF_BOOKMARK): FPDF_DEST; cdecl; external PDFIUM_DLL {$IFDEF MSWINDOWS}delayed{$ENDIF};
 
 // Form filling (fpdf_formfill.h)
-function FPDF_GetFormType(Document: FPDF_DOCUMENT): Integer; cdecl; external PDFIUM_DLL;
-function FPDFDOC_InitFormFillEnvironment(Document: FPDF_DOCUMENT; Info: PFPDF_FORMFILLINFO): FPDF_FORMHANDLE; cdecl; external PDFIUM_DLL;
-procedure FPDFDOC_ExitFormFillEnvironment(Form: FPDF_FORMHANDLE); cdecl; external PDFIUM_DLL;
-procedure FORM_OnAfterLoadPage(Page: FPDF_PAGE; Form: FPDF_FORMHANDLE); cdecl; external PDFIUM_DLL;
-procedure FORM_OnBeforeClosePage(Page: FPDF_PAGE; Form: FPDF_FORMHANDLE); cdecl; external PDFIUM_DLL;
-function FORM_SetFocusedAnnot(Form: FPDF_FORMHANDLE; Annotation: FPDF_ANNOTATION): FPDF_BOOL; cdecl; external PDFIUM_DLL;
-function FORM_SelectAllText(Form: FPDF_FORMHANDLE; Page: FPDF_PAGE): FPDF_BOOL; cdecl; external PDFIUM_DLL;
-procedure FORM_ReplaceSelection(Form: FPDF_FORMHANDLE; Page: FPDF_PAGE; Text: FPDF_WIDESTRING); cdecl; external PDFIUM_DLL;
-function FORM_ForceToKillFocus(Form: FPDF_FORMHANDLE): FPDF_BOOL; cdecl; external PDFIUM_DLL;
-procedure FPDF_FFLDraw(Form: FPDF_FORMHANDLE; Bitmap: FPDF_BITMAP; Page: FPDF_PAGE; X, Y, Width, Height, Rotation, Flags: Integer); cdecl; external PDFIUM_DLL;
+function FPDF_GetFormType(Document: FPDF_DOCUMENT): Integer; cdecl; external PDFIUM_DLL {$IFDEF MSWINDOWS}delayed{$ENDIF};
+function FPDFDOC_InitFormFillEnvironment(Document: FPDF_DOCUMENT; Info: PFPDF_FORMFILLINFO): FPDF_FORMHANDLE; cdecl; external PDFIUM_DLL {$IFDEF MSWINDOWS}delayed{$ENDIF};
+procedure FPDFDOC_ExitFormFillEnvironment(Form: FPDF_FORMHANDLE); cdecl; external PDFIUM_DLL {$IFDEF MSWINDOWS}delayed{$ENDIF};
+procedure FORM_OnAfterLoadPage(Page: FPDF_PAGE; Form: FPDF_FORMHANDLE); cdecl; external PDFIUM_DLL {$IFDEF MSWINDOWS}delayed{$ENDIF};
+procedure FORM_OnBeforeClosePage(Page: FPDF_PAGE; Form: FPDF_FORMHANDLE); cdecl; external PDFIUM_DLL {$IFDEF MSWINDOWS}delayed{$ENDIF};
+function FORM_SetFocusedAnnot(Form: FPDF_FORMHANDLE; Annotation: FPDF_ANNOTATION): FPDF_BOOL; cdecl; external PDFIUM_DLL {$IFDEF MSWINDOWS}delayed{$ENDIF};
+function FORM_SelectAllText(Form: FPDF_FORMHANDLE; Page: FPDF_PAGE): FPDF_BOOL; cdecl; external PDFIUM_DLL {$IFDEF MSWINDOWS}delayed{$ENDIF};
+procedure FORM_ReplaceSelection(Form: FPDF_FORMHANDLE; Page: FPDF_PAGE; Text: FPDF_WIDESTRING); cdecl; external PDFIUM_DLL {$IFDEF MSWINDOWS}delayed{$ENDIF};
+function FORM_ForceToKillFocus(Form: FPDF_FORMHANDLE): FPDF_BOOL; cdecl; external PDFIUM_DLL {$IFDEF MSWINDOWS}delayed{$ENDIF};
+procedure FPDF_FFLDraw(Form: FPDF_FORMHANDLE; Bitmap: FPDF_BITMAP; Page: FPDF_PAGE; X, Y, Width, Height, Rotation, Flags: Integer); cdecl; external PDFIUM_DLL {$IFDEF MSWINDOWS}delayed{$ENDIF};
 
 // Annotations and form fields (fpdf_annot.h)
-function FPDFPage_GetAnnotCount(Page: FPDF_PAGE): Integer; cdecl; external PDFIUM_DLL;
-function FPDFPage_GetAnnot(Page: FPDF_PAGE; Index: Integer): FPDF_ANNOTATION; cdecl; external PDFIUM_DLL;
-procedure FPDFPage_CloseAnnot(Annotation: FPDF_ANNOTATION); cdecl; external PDFIUM_DLL;
-function FPDFAnnot_GetFormFieldType(Form: FPDF_FORMHANDLE; Annotation: FPDF_ANNOTATION): Integer; cdecl; external PDFIUM_DLL;
-function FPDFAnnot_GetFormFieldFlags(Form: FPDF_FORMHANDLE; Annotation: FPDF_ANNOTATION): Integer; cdecl; external PDFIUM_DLL;
-function FPDFAnnot_GetFormFieldName(Form: FPDF_FORMHANDLE; Annotation: FPDF_ANNOTATION; Buffer: PWideChar; BufferBytes: FPDF_DWORD): FPDF_DWORD; cdecl; external PDFIUM_DLL;
-function FPDFAnnot_GetFormFieldValue(Form: FPDF_FORMHANDLE; Annotation: FPDF_ANNOTATION; Buffer: PWideChar; BufferBytes: FPDF_DWORD): FPDF_DWORD; cdecl; external PDFIUM_DLL;
+function FPDFPage_GetAnnotCount(Page: FPDF_PAGE): Integer; cdecl; external PDFIUM_DLL {$IFDEF MSWINDOWS}delayed{$ENDIF};
+function FPDFPage_GetAnnot(Page: FPDF_PAGE; Index: Integer): FPDF_ANNOTATION; cdecl; external PDFIUM_DLL {$IFDEF MSWINDOWS}delayed{$ENDIF};
+procedure FPDFPage_CloseAnnot(Annotation: FPDF_ANNOTATION); cdecl; external PDFIUM_DLL {$IFDEF MSWINDOWS}delayed{$ENDIF};
+function FPDFAnnot_GetFormFieldType(Form: FPDF_FORMHANDLE; Annotation: FPDF_ANNOTATION): Integer; cdecl; external PDFIUM_DLL {$IFDEF MSWINDOWS}delayed{$ENDIF};
+function FPDFAnnot_GetFormFieldFlags(Form: FPDF_FORMHANDLE; Annotation: FPDF_ANNOTATION): Integer; cdecl; external PDFIUM_DLL {$IFDEF MSWINDOWS}delayed{$ENDIF};
+function FPDFAnnot_GetFormFieldName(Form: FPDF_FORMHANDLE; Annotation: FPDF_ANNOTATION; Buffer: PWideChar; BufferBytes: FPDF_DWORD): FPDF_DWORD; cdecl; external PDFIUM_DLL {$IFDEF MSWINDOWS}delayed{$ENDIF};
+function FPDFAnnot_GetFormFieldValue(Form: FPDF_FORMHANDLE; Annotation: FPDF_ANNOTATION; Buffer: PWideChar; BufferBytes: FPDF_DWORD): FPDF_DWORD; cdecl; external PDFIUM_DLL {$IFDEF MSWINDOWS}delayed{$ENDIF};
+
+{$WARN SYMBOL_PLATFORM DEFAULT}
 
 // Helper functions
 function FPDF_BoolToBoolean(AValue: FPDF_BOOL): Boolean; inline;
