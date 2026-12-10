@@ -90,6 +90,11 @@ const
   FPDF_MATCHCASE = $00000001;
   FPDF_MATCHWHOLEWORD = $00000002;
 
+  // Interactive form type, field type and field flags
+  FORMTYPE_ACRO_FORM = 1;
+  FPDF_FORMFIELD_TEXTFIELD = 6;
+  FPDF_FORMFLAG_READONLY = 1;
+
 type
   // Opaque types (pointers to internal PDFium structures)
   FPDF_DOCUMENT = type Pointer;
@@ -102,6 +107,8 @@ type
   FPDF_DEST = type Pointer;
   FPDF_ACTION = type Pointer;
   FPDF_LINK = type Pointer;
+  FPDF_FORMHANDLE = type Pointer;
+  FPDF_ANNOTATION = type Pointer;
 
   // Basic types
   FPDF_BOOL = type Integer;
@@ -175,6 +182,36 @@ type
     m_Param: Pointer;           // Custom user data passed to callback
   end;
 
+  PFPDF_FORMFILLINFO = ^FPDF_FORMFILLINFO;
+
+  TFPDFFormTimerCallback = procedure(Id: Integer); cdecl;
+
+  FPDF_SYSTEMTIME = record
+    Year, Month, DayOfWeek, Day, Hour, Minute, Second, Milliseconds: Word;
+  end;
+
+  // Version 1 layout (fpdf_formfill.h). Keep the record alive until
+  // FPDFDOC_ExitFormFillEnvironment and set Version to 1.
+  FPDF_FORMFILLINFO = record
+    Version: Integer;
+    Release: procedure(Info: PFPDF_FORMFILLINFO); cdecl;
+    Invalidate: procedure(Info: PFPDF_FORMFILLINFO; Page: FPDF_PAGE; Left, Top, Right, Bottom: Double); cdecl;
+    OutputSelectedRect: procedure(Info: PFPDF_FORMFILLINFO; Page: FPDF_PAGE; Left, Top, Right, Bottom: Double); cdecl;
+    SetCursor: procedure(Info: PFPDF_FORMFILLINFO; CursorType: Integer); cdecl;
+    SetTimer: function(Info: PFPDF_FORMFILLINFO; Elapse: Integer; Callback: TFPDFFormTimerCallback): Integer; cdecl;
+    KillTimer: procedure(Info: PFPDF_FORMFILLINFO; TimerId: Integer); cdecl;
+    GetLocalTime: function(Info: PFPDF_FORMFILLINFO): FPDF_SYSTEMTIME; cdecl;
+    OnChange: procedure(Info: PFPDF_FORMFILLINFO); cdecl;
+    GetPage: function(Info: PFPDF_FORMFILLINFO; Document: FPDF_DOCUMENT; PageIndex: Integer): FPDF_PAGE; cdecl;
+    GetCurrentPage: function(Info: PFPDF_FORMFILLINFO; Document: FPDF_DOCUMENT): FPDF_PAGE; cdecl;
+    GetRotation: function(Info: PFPDF_FORMFILLINFO; Page: FPDF_PAGE): Integer; cdecl;
+    ExecuteNamedAction: procedure(Info: PFPDF_FORMFILLINFO; Action: FPDF_BYTESTRING); cdecl;
+    SetTextFieldFocus: procedure(Info: PFPDF_FORMFILLINFO; Value: FPDF_WIDESTRING; ValueLength: FPDF_DWORD; IsFocus: FPDF_BOOL); cdecl;
+    DoURIAction: procedure(Info: PFPDF_FORMFILLINFO; URI: FPDF_BYTESTRING); cdecl;
+    DoGoToAction: procedure(Info: PFPDF_FORMFILLINFO; PageIndex, ZoomMode: Integer; Positions: PSingle; PositionCount: Integer); cdecl;
+    JavaScriptPlatform: Pointer;
+  end;
+
 // Library initialization and cleanup
 procedure FPDF_InitLibrary; cdecl; external PDFIUM_DLL;
 procedure FPDF_InitLibraryWithConfig(const AConfig: PFPDF_LIBRARY_CONFIG); cdecl; external PDFIUM_DLL;
@@ -245,6 +282,27 @@ function FPDFBookmark_GetFirstChild(ADocument: FPDF_DOCUMENT; ABookmark: FPDF_BO
 function FPDFBookmark_GetNextSibling(ADocument: FPDF_DOCUMENT; ABookmark: FPDF_BOOKMARK): FPDF_BOOKMARK; cdecl; external PDFIUM_DLL;
 function FPDFBookmark_GetTitle(ABookmark: FPDF_BOOKMARK; ABuffer: Pointer; ABufLen: FPDF_DWORD): FPDF_DWORD; cdecl; external PDFIUM_DLL;
 function FPDFBookmark_GetDest(ADocument: FPDF_DOCUMENT; ABookmark: FPDF_BOOKMARK): FPDF_DEST; cdecl; external PDFIUM_DLL;
+
+// Form filling (fpdf_formfill.h)
+function FPDF_GetFormType(Document: FPDF_DOCUMENT): Integer; cdecl; external PDFIUM_DLL;
+function FPDFDOC_InitFormFillEnvironment(Document: FPDF_DOCUMENT; Info: PFPDF_FORMFILLINFO): FPDF_FORMHANDLE; cdecl; external PDFIUM_DLL;
+procedure FPDFDOC_ExitFormFillEnvironment(Form: FPDF_FORMHANDLE); cdecl; external PDFIUM_DLL;
+procedure FORM_OnAfterLoadPage(Page: FPDF_PAGE; Form: FPDF_FORMHANDLE); cdecl; external PDFIUM_DLL;
+procedure FORM_OnBeforeClosePage(Page: FPDF_PAGE; Form: FPDF_FORMHANDLE); cdecl; external PDFIUM_DLL;
+function FORM_SetFocusedAnnot(Form: FPDF_FORMHANDLE; Annotation: FPDF_ANNOTATION): FPDF_BOOL; cdecl; external PDFIUM_DLL;
+function FORM_SelectAllText(Form: FPDF_FORMHANDLE; Page: FPDF_PAGE): FPDF_BOOL; cdecl; external PDFIUM_DLL;
+procedure FORM_ReplaceSelection(Form: FPDF_FORMHANDLE; Page: FPDF_PAGE; Text: FPDF_WIDESTRING); cdecl; external PDFIUM_DLL;
+function FORM_ForceToKillFocus(Form: FPDF_FORMHANDLE): FPDF_BOOL; cdecl; external PDFIUM_DLL;
+procedure FPDF_FFLDraw(Form: FPDF_FORMHANDLE; Bitmap: FPDF_BITMAP; Page: FPDF_PAGE; X, Y, Width, Height, Rotation, Flags: Integer); cdecl; external PDFIUM_DLL;
+
+// Annotations and form fields (fpdf_annot.h)
+function FPDFPage_GetAnnotCount(Page: FPDF_PAGE): Integer; cdecl; external PDFIUM_DLL;
+function FPDFPage_GetAnnot(Page: FPDF_PAGE; Index: Integer): FPDF_ANNOTATION; cdecl; external PDFIUM_DLL;
+procedure FPDFPage_CloseAnnot(Annotation: FPDF_ANNOTATION); cdecl; external PDFIUM_DLL;
+function FPDFAnnot_GetFormFieldType(Form: FPDF_FORMHANDLE; Annotation: FPDF_ANNOTATION): Integer; cdecl; external PDFIUM_DLL;
+function FPDFAnnot_GetFormFieldFlags(Form: FPDF_FORMHANDLE; Annotation: FPDF_ANNOTATION): Integer; cdecl; external PDFIUM_DLL;
+function FPDFAnnot_GetFormFieldName(Form: FPDF_FORMHANDLE; Annotation: FPDF_ANNOTATION; Buffer: PWideChar; BufferBytes: FPDF_DWORD): FPDF_DWORD; cdecl; external PDFIUM_DLL;
+function FPDFAnnot_GetFormFieldValue(Form: FPDF_FORMHANDLE; Annotation: FPDF_ANNOTATION; Buffer: PWideChar; BufferBytes: FPDF_DWORD): FPDF_DWORD; cdecl; external PDFIUM_DLL;
 
 // Helper functions
 function FPDF_BoolToBoolean(AValue: FPDF_BOOL): Boolean; inline;
