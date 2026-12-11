@@ -148,6 +148,8 @@
         <DCCReference Include="DX.Pdf.Extended.Tests.pas"/>
         <DCCReference Include="DX.Pdf.ABI.Tests.pas"/>
         <DCCReference Include="DX.Pdf.Selection.Tests.pas"/>
+        <DCCReference Include="DX.Pdf.FormTestSupport.pas"/>
+        <DCCReference Include="DX.Pdf.Form.Tests.pas"/>
         <BuildConfiguration Include="Base">
             <Key>Base</Key>
         </BuildConfiguration>

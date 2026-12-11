@@ -138,3 +138,6 @@ lib/pdfium-bin/licenses/
 !lib/pdfium-bin/VERSION
 !lib/pdfium-bin/LICENSE
 
+# Form probe: PDFium device build and build output (see src/tests/FormProbe/README.md)
+lib/pdfium-bin/ios-device-arm64/
+build/FormProbe/

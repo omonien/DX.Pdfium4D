@@ -37,6 +37,15 @@ type
 
     [Test]
     procedure FPDF_LIBRARY_CONFIG_V8EmbedderSlotIs32Bit;
+
+    [Test]
+    procedure FPDF_SYSTEMTIME_MatchesPDFiumABI;
+
+    [Test]
+    procedure FPDF_FORMFILLINFO_SizeMatchesPDFiumABI;
+
+    [Test]
+    procedure FPDF_FORMFILLINFO_FieldOffsetsMatchPDFiumABI;
   end;
 
 implementation
@@ -58,6 +67,18 @@ implementation
     {$IFEND}
   {$ENDIF}
 {$ENDIF}
+
+// FPDF_SYSTEMTIME is eight 'unsigned short' fields on every platform.
+{$IF SizeOf(FPDF_SYSTEMTIME) <> 16}
+  {$MESSAGE FATAL 'FPDF_SYSTEMTIME must be 16 bytes'}
+{$IFEND}
+
+// FPDF_FORMFILLINFO version 1: 'int version' followed by 16 pointers
+// (15 callbacks and m_pJsPlatform). On 64-bit the int is padded to pointer
+// size, so the record is 17 pointer slots: 68 bytes on 32-bit, 136 on 64-bit.
+{$IF SizeOf(FPDF_FORMFILLINFO) <> 17 * SizeOf(Pointer)}
+  {$MESSAGE FATAL 'FPDF_FORMFILLINFO (version 1) must be 17 pointer slots'}
+{$IFEND}
 
 procedure TPdfABITests.FPDF_DWORD_HasCorrectPlatformWidth;
 var
@@ -118,6 +139,58 @@ begin
   // platform, NOT 'unsigned long'. Must NOT track FPDF_DWORD on LP64.
   Assert.AreEqual(4, LActual,
     'FPDF_LIBRARY_CONFIG.V8EmbedderSlot must be 32-bit on every platform');
+end;
+
+procedure TPdfABITests.FPDF_SYSTEMTIME_MatchesPDFiumABI;
+var
+  LTime: FPDF_SYSTEMTIME;
+  LBase: NativeUInt;
+begin
+  LTime := Default(FPDF_SYSTEMTIME);
+  LBase := NativeUInt(@LTime);
+  Assert.AreEqual(16, Integer(SizeOf(FPDF_SYSTEMTIME)), 'FPDF_SYSTEMTIME size');
+  Assert.AreEqual(0, Integer(NativeUInt(@LTime.Year) - LBase), 'Year offset');
+  Assert.AreEqual(6, Integer(NativeUInt(@LTime.Day) - LBase), 'Day offset');
+  Assert.AreEqual(14, Integer(NativeUInt(@LTime.Milliseconds) - LBase), 'Milliseconds offset');
+end;
+
+procedure TPdfABITests.FPDF_FORMFILLINFO_SizeMatchesPDFiumABI;
+var
+  LActual: Integer;
+begin
+  LActual := SizeOf(FPDF_FORMFILLINFO);
+  {$IFDEF CPU64BITS}
+  Assert.AreEqual(136, LActual, 'FPDF_FORMFILLINFO size on 64-bit');
+  {$ELSE}
+  Assert.AreEqual(68, LActual, 'FPDF_FORMFILLINFO size on 32-bit');
+  {$ENDIF}
+end;
+
+procedure TPdfABITests.FPDF_FORMFILLINFO_FieldOffsetsMatchPDFiumABI;
+var
+  LInfo: FPDF_FORMFILLINFO;
+  LBase: NativeUInt;
+  LPtr: Integer;
+
+  // Offset of pointer slot AIndex after 'int version': the int takes one
+  // pointer slot (padding on 64-bit), the callbacks follow without gaps.
+  function SlotOffset(AIndex: Integer): Integer;
+  begin
+    Result := (AIndex + 1) * LPtr;
+  end;
+
+begin
+  LInfo := Default(FPDF_FORMFILLINFO);
+  LBase := NativeUInt(@LInfo);
+  LPtr := SizeOf(Pointer);
+  // @@ gives the address of a procedural field, @ alone would give its value
+  Assert.AreEqual(0, Integer(NativeUInt(@LInfo.Version) - LBase), 'Version offset');
+  Assert.AreEqual(SlotOffset(0), Integer(NativeUInt(@@LInfo.Release) - LBase), 'Release offset');
+  Assert.AreEqual(SlotOffset(1), Integer(NativeUInt(@@LInfo.Invalidate) - LBase), 'FFI_Invalidate offset');
+  Assert.AreEqual(SlotOffset(4), Integer(NativeUInt(@@LInfo.SetTimer) - LBase), 'FFI_SetTimer offset');
+  Assert.AreEqual(SlotOffset(5), Integer(NativeUInt(@@LInfo.KillTimer) - LBase), 'FFI_KillTimer offset');
+  Assert.AreEqual(SlotOffset(14), Integer(NativeUInt(@@LInfo.DoGoToAction) - LBase), 'FFI_DoGoToAction offset');
+  Assert.AreEqual(SlotOffset(15), Integer(NativeUInt(@LInfo.JavaScriptPlatform) - LBase), 'm_pJsPlatform offset');
 end;
 
 initialization
