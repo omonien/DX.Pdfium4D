@@ -57,6 +57,8 @@
     </PropertyGroup>
     <PropertyGroup Condition="'$(Base_iOSDevice64)'!=''">
         <!-- The iOS linker resolves libpdfium.dylib from here, see README.md -->
+        <!-- dyld finds Frameworks/libpdfium.dylib through this rpath, see README.md -->
+        <DCC_LinkerOptions>-rpath @executable_path/Frameworks</DCC_LinkerOptions>
         <DCC_UnitSearchPath>..\..\..\lib\pdfium-bin\ios-device-arm64;$(DCC_UnitSearchPath)</DCC_UnitSearchPath>
         <VerInfo_BundleId>net.developer-experts.pdfium4d.formprobe</VerInfo_BundleId>
         <VerInfo_UIDeviceFamily>iPhoneAndiPad</VerInfo_UIDeviceFamily>
@@ -111,14 +113,14 @@
             <Deployment Version="5">
                 <DeployFile LocalName="..\..\..\lib\pdfium-bin\ios-device-arm64\libpdfium.dylib" Configuration="Debug" Class="File">
                     <Platform Name="iOSDevice64">
-                        <RemoteDir>.\</RemoteDir>
+                        <RemoteDir>.\Frameworks\</RemoteDir>
                         <RemoteName>libpdfium.dylib</RemoteName>
                         <Overwrite>true</Overwrite>
                     </Platform>
                 </DeployFile>
                 <DeployFile LocalName="..\..\..\lib\pdfium-bin\ios-device-arm64\libpdfium.dylib" Configuration="Release" Class="File">
                     <Platform Name="iOSDevice64">
-                        <RemoteDir>.\</RemoteDir>
+                        <RemoteDir>.\Frameworks\</RemoteDir>
                         <RemoteName>libpdfium.dylib</RemoteName>
                         <Overwrite>true</Overwrite>
                     </Platform>

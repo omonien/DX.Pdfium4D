@@ -47,6 +47,15 @@ var
   // Global, so the address PDFium keeps stays valid for the whole run
   GContext: TPdfFormContext;
 
+function HexOf(const AValue: string): string;
+var
+  LIndex: Integer;
+begin
+  Result := '';
+  for LIndex := 1 to Length(AValue) do
+    Result := Result + IntToHex(Ord(AValue[LIndex]), 4) + ' ';
+end;
+
 function RunFormProbe(const ALog: TProbeLogProc): Boolean;
 var
   LPassed, LFailed: Integer;
@@ -208,6 +217,11 @@ begin
       LAnnot := FPDFPage_GetAnnot(LPage, CEditableFieldIndex);
       try
         LValue := ReadFormFieldValue(LForm, LAnnot);
+        if LValue <> CEditedFieldValue then
+        begin
+          Info('actual after edit: ' + HexOf(LValue));
+          Info('expected after edit: ' + HexOf(CEditedFieldValue));
+        end;
         Check('Field 0 value after edit', LValue = CEditedFieldValue,
           Format('%d code units', [Length(LValue)]));
       finally

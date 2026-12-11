@@ -51,5 +51,14 @@ Two things to know about that file:
 2. The 7483 build has a minimum iOS version of 26.0. The linker warns about
    it (H2596), and the app needs a device on iOS 26 or later.
 
-The deployment copies the dylib into the root of the app bundle. Signing has
-to cover it as nested code (Xcode and the Delphi IDE do that).
+3. The bblanchon dylib carries no code signature of its own, and iOS refuses
+   to load unsigned code. The Delphi Forge signs nested dylibs only when they
+   are in the `Frameworks` folder of the bundle. So the deployment puts the
+   dylib into `Frameworks`, and the project adds
+   `-rpath @executable_path/Frameworks` for iOSDevice64 so that dyld finds
+   `@rpath/libpdfium.dylib` there. With the dylib in the bundle root the app
+   stops at launch with "missing code signature". An ad hoc signature made
+   with rcodesign is refused as well ("code signature invalid").
+
+On iOS, `Halt` ends the app with runtime error 217, so a failed run shows
+exit code 217 instead of 1. The line `PROBE RESULT` is what counts.
