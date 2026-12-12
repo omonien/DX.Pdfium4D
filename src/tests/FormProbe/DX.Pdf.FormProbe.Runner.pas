@@ -11,6 +11,8 @@
     ARM64 is the callback path: PDFium calls back into Delphi with pointer,
     Integer and Double arguments (Invalidate, SetTimer, KillTimer, Release),
     and the probe checks that those values arrive intact.
+    A second part runs the same document through the wrapper classes of
+    DX.Pdf.Document (TPdfForm, TPdfFormField).
 
   Author: Olaf Monien
   Copyright (c) 2026 Olaf Monien
@@ -36,8 +38,10 @@ function RunFormProbe(const ALog: TProbeLogProc): Boolean;
 implementation
 
 uses
+  System.Classes,
   System.Math,
   DX.Pdf.API,
+  DX.Pdf.Document,
   DX.Pdf.FormTestSupport;
 
 type
@@ -69,6 +73,8 @@ var
   LValue: string;
   LBefore, LAfter: Integer;
   LLow, LHigh: Double;
+  LPdfDocument: TPdfDocument;
+  LField: TPdfFormField;
 
   function Check(const AStep: string; ACondition: Boolean; const ADetails: string = ''): Boolean;
   var
@@ -106,6 +112,9 @@ begin
   Info(TOSVersion.ToString);
   Info(Format('Pointer size %d, FPDF_DWORD size %d', [SizeOf(Pointer), SizeOf(FPDF_DWORD)]));
 
+  // Keeps PDFium initialized for both parts; the wrapper classes use the
+  // same reference count
+  TPdfLibrary.Initialize;
   try
     // ABI layout of the records PDFium reads
     Check('SizeOf(FPDF_SYSTEMTIME) = 16', SizeOf(FPDF_SYSTEMTIME) = 16,
@@ -113,7 +122,6 @@ begin
     Check('SizeOf(FPDF_FORMFILLINFO) = 17 pointer slots',
       SizeOf(FPDF_FORMFILLINFO) = 17 * SizeOf(Pointer), IntToStr(SizeOf(FPDF_FORMFILLINFO)));
 
-    FPDF_InitLibrary;
     try
       LBytes := CreateAcroFormPdfBytes;
       LDocument := FPDF_LoadMemDocument(@LBytes[0], Length(LBytes), nil);
@@ -258,7 +266,46 @@ begin
       end;
       if LDocument <> nil then
         FPDF_CloseDocument(LDocument);
-      FPDF_DestroyLibrary;
+    end;
+
+    // Wrapper classes
+    LPdfDocument := TPdfDocument.Create;
+    try
+      LPdfDocument.LoadFromStream(TBytesStream.Create(CreateAcroFormPdfBytes), True);
+      Check('Wrapper: FormType = pftAcroForm', LPdfDocument.FormType = pftAcroForm);
+      Check('Wrapper: FormFieldCount', LPdfDocument.Pages[0].FormFieldCount = CFormFieldCount,
+        IntToStr(LPdfDocument.Pages[0].FormFieldCount));
+      LField := LPdfDocument.Pages[0].FindFormField(CReadOnlyFieldName);
+      if Check('Wrapper: FindFormField', LField <> nil) then
+      begin
+        Check('Wrapper: read-only field', LField.IsReadOnly);
+        LValue := LField.Value;
+        Check('Wrapper: read UTF-16 value', LValue = CReadOnlyFieldValue, HexOf(LValue));
+      end;
+      LField := LPdfDocument.Pages[0].FormFields[CEditableFieldIndex];
+      Check('Wrapper: field type', LField.FieldType = fftTextField);
+      Check('Wrapper: field rect', SameValue(LField.Rect.Top, 170, 0.01) and
+        SameValue(LField.Rect.Bottom, 140, 0.01));
+      LField.Value := CEditedFieldValue;
+      LValue := LField.Value;
+      // On Apple platforms PDFium truncates non-BMP characters when writing
+      Check('Wrapper: write UTF-16 value', LValue = CEditedFieldValue, HexOf(LValue));
+
+      LBitmap := FPDFBitmap_Create(CFormPageWidth, CFormPageHeight, 0);
+      if Check('Wrapper: FPDFBitmap_Create', LBitmap <> nil) then
+      try
+        FPDFBitmap_FillRect(LBitmap, 0, 0, CFormPageWidth, CFormPageHeight, $FFFFFFFF);
+        LPdfDocument.Pages[0].DrawFormFields(LBitmap, 0, 0, CFormPageWidth, CFormPageHeight, 0, 0);
+        LAfter := CountNonWhitePixels(LBitmap);
+        Check('Wrapper: DrawFormFields paints the widgets', LAfter > 2 * 250 * 25,
+          Format('%d pixels', [LAfter]));
+      finally
+        FPDFBitmap_Destroy(LBitmap);
+      end;
+      LPdfDocument.Close;
+      Check('Wrapper: Close frees the form', not LPdfDocument.IsFormActive);
+    finally
+      LPdfDocument.Free;
     end;
   except
     on E: EProbeStop do
@@ -269,6 +316,7 @@ begin
       ALog('FAIL exception ' + E.ClassName + ': ' + E.Message);
     end;
   end;
+  TPdfLibrary.Finalize;
 
   Result := LFailed = 0;
   if Result then

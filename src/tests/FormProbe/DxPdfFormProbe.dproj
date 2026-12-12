@@ -82,6 +82,7 @@
             <MainSource>MainSource</MainSource>
         </DelphiCompile>
         <DCCReference Include="..\..\DX.Pdf.API.pas"/>
+        <DCCReference Include="..\..\DX.Pdf.Document.pas"/>
         <DCCReference Include="..\DX.Pdf.FormTestSupport.pas"/>
         <DCCReference Include="DX.Pdf.FormProbe.Runner.pas"/>
         <DCCReference Include="Main.Form.pas">

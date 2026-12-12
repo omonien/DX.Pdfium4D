@@ -20,6 +20,9 @@ The probe uses the same test PDF and the same recording callbacks as
 - the `Invalidate` callback (page pointer and the four Double values),
   `SetTimer` / `KillTimer`, and `Release` being called once on exit
 - `FPDF_FFLDraw` painting the widgets
+- the wrapper classes of `DX.Pdf.Document` (`TPdfForm`, `TPdfFormField`) on
+  the same document: enumeration, reading and writing UTF-16 values, field
+  rect, `DrawFormFields` and closing
 
 The last line is `PROBE RESULT: PASS` or `PROBE RESULT: FAIL`. Every line goes
 to the memo, to `Log.d` and on POSIX also to stderr. Started with
