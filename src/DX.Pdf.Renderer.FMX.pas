@@ -90,6 +90,11 @@ begin
       FPDF_ANNOT or FPDF_LCD_TEXT
     );
 
+    // Form field widgets are not part of FPDF_RenderPageBitmap; draw them
+    // on top with the same position, size, rotation and flags
+    DrawFormFields(LPdfBitmap, 0, 0, ABitmap.Width, ABitmap.Height,
+      FPDF_ROTATE_0, FPDF_ANNOT or FPDF_LCD_TEXT);
+
     // Copy PDFium bitmap to FMX bitmap
     LBuffer := FPDFBitmap_GetBuffer(LPdfBitmap);
     LStride := FPDFBitmap_GetStride(LPdfBitmap);

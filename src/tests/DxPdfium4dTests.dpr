@@ -41,7 +41,8 @@ uses
   DX.Pdf.ABI.Tests in 'DX.Pdf.ABI.Tests.pas',
   DX.Pdf.Selection.Tests in 'DX.Pdf.Selection.Tests.pas',
   DX.Pdf.FormTestSupport in 'DX.Pdf.FormTestSupport.pas',
-  DX.Pdf.Form.Tests in 'DX.Pdf.Form.Tests.pas';
+  DX.Pdf.Form.Tests in 'DX.Pdf.Form.Tests.pas',
+  DX.Pdf.FormWrapper.Tests in 'DX.Pdf.FormWrapper.Tests.pas';
 
 {$IFNDEF TESTINSIGHT}
 var
