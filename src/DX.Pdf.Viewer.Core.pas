@@ -67,6 +67,16 @@ type
     FSelectionAnchor: Integer;
     FSelectionFocus: Integer;
     FOnSelectionChanged: TNotifyEvent;
+    // Form the viewer listens to, and a repaint request that arrived while
+    // a page was still rendering
+    FFormListener: TPdfForm;
+    FRenderPending: Boolean;
+    FRenderQueued: Boolean;
+    procedure RunPendingRender;
+    procedure SetIsRendering(const AValue: Boolean);
+    procedure SetCurrentPage(const AValue: TPdfPage);
+    procedure PrepareFormRendering;
+    procedure HandleFormInvalidate(ASender: TObject; APage: TPdfPage; const ARect: TRectF);
     procedure SetCurrentPageIndex(const AValue: Integer);
     procedure SetBackgroundColor(const AValue: TAlphaColor);
     procedure SetShowLoadingIndicator(const AValue: Boolean);
@@ -105,7 +115,11 @@ type
     /// <summary>
     /// Flag indicating if rendering is in progress
     /// </summary>
-    property IsRendering: Boolean read FIsRendering write FIsRendering;
+    /// <remarks>
+    /// Setting it to False starts one more render when a form field changed
+    /// during the render that just ended.
+    /// </remarks>
+    property IsRendering: Boolean read FIsRendering write SetIsRendering;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
@@ -177,7 +191,7 @@ type
     /// <summary>
     /// Current page object (can be nil)
     /// </summary>
-    property CurrentPage: TPdfPage read FCurrentPage write FCurrentPage;
+    property CurrentPage: TPdfPage read FCurrentPage write SetCurrentPage;
 
     /// <summary>
     /// Background color for the viewer
@@ -399,6 +413,7 @@ end;
 
 destructor TPdfViewerCore.Destroy;
 begin
+  TThread.RemoveQueuedEvents(nil, RunPendingRender);
   Close;
   FreeAndNil(FDocument);
   inherited;
@@ -430,6 +445,67 @@ begin
   FreeAndNil(FCurrentPage);
   FCurrentPageIndex := -1;
   FDocument.Close;
+  // The form died with the document
+  FFormListener := nil;
+  FRenderPending := False;
+end;
+
+procedure TPdfViewerCore.SetCurrentPage(const AValue: TPdfPage);
+begin
+  if FCurrentPage = AValue then
+    Exit;
+  // Rendering the same page again replaces its instance
+  FCurrentPage.Free;
+  FCurrentPage := AValue;
+end;
+
+procedure TPdfViewerCore.SetIsRendering(const AValue: Boolean);
+begin
+  FIsRendering := AValue;
+  if (not AValue) and FRenderPending then
+  begin
+    FRenderPending := False;
+    RenderCurrentPage;
+  end;
+end;
+
+procedure TPdfViewerCore.PrepareFormRendering;
+begin
+  // Runs on the main thread before the page is handed to the render thread:
+  // the form environment must exist then, so the render thread only draws
+  if not (FDocument.IsLoaded and FDocument.RenderFormFields and FDocument.HasForm) then
+    Exit;
+  if FDocument.Form <> FFormListener then
+  begin
+    FFormListener := FDocument.Form;
+    FFormListener.AddInvalidateListener(HandleFormInvalidate);
+  end;
+end;
+
+procedure TPdfViewerCore.HandleFormInvalidate(ASender: TObject; APage: TPdfPage; const ARect: TRectF);
+begin
+  // The whole page is rendered again; only the current page is on screen
+  if (APage <> nil) and (APage.PageIndex <> FCurrentPageIndex) then
+    Exit;
+  FRenderPending := True;
+  // PDFium calls this from inside a form operation, where pages must not
+  // be loaded or closed, so the render starts from the message loop
+  if not FRenderQueued then
+  begin
+    FRenderQueued := True;
+    TThread.ForceQueue(nil, RunPendingRender);
+  end;
+end;
+
+procedure TPdfViewerCore.RunPendingRender;
+begin
+  FRenderQueued := False;
+  // While a render is running, SetIsRendering(False) starts the next one
+  if FRenderPending and not FIsRendering then
+  begin
+    FRenderPending := False;
+    RenderCurrentPage;
+  end;
 end;
 
 function TPdfViewerCore.IsDocumentLoaded: Boolean;
@@ -505,6 +581,7 @@ begin
     Exit;
 
   FIsRendering := True;
+  PrepareFormRendering;
 
   // Show loading indicator
   DoShowLoadingIndicator(True);

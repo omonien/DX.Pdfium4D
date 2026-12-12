@@ -12,7 +12,8 @@
     Integer and Double arguments (Invalidate, SetTimer, KillTimer, Release),
     and the probe checks that those values arrive intact.
     A second part runs the same document through the wrapper classes of
-    DX.Pdf.Document (TPdfForm, TPdfFormField).
+    DX.Pdf.Document (TPdfForm, TPdfFormField), including check boxes,
+    choice fields and saving.
 
   Author: Olaf Monien
   Copyright (c) 2026 Olaf Monien
@@ -75,6 +76,7 @@ var
   LLow, LHigh: Double;
   LPdfDocument: TPdfDocument;
   LField: TPdfFormField;
+  LSaved: TBytesStream;
 
   function Check(const AStep: string; ACondition: Boolean; const ADetails: string = ''): Boolean;
   var
@@ -304,6 +306,36 @@ begin
       end;
       LPdfDocument.Close;
       Check('Wrapper: Close frees the form', not LPdfDocument.IsFormActive);
+
+      // Check boxes, choice fields and saving
+      LPdfDocument.LoadFromStream(TBytesStream.Create(CreateWidgetsPdfBytes), True);
+      LField := LPdfDocument.Pages[0].FormFields[CCheckBoxIndex];
+      LField.Checked := True;
+      Check('Wrapper: check box can be checked', LField.Checked);
+      LField := LPdfDocument.Pages[0].FormFields[CRadioAIndex];
+      LField.Checked := True;
+      Check('Wrapper: radio group switches', LField.Checked and
+        not LPdfDocument.Pages[0].FormFields[CRadioBIndex].Checked);
+      LField := LPdfDocument.Pages[0].FormFields[CComboIndex];
+      Check('Wrapper: combo option label', LField.Options[2] = CComboThirdOption, HexOf(LField.Options[2]));
+      LField.SelectedIndex := 2;
+      Check('Wrapper: combo selection', LField.SelectedIndex = 2);
+      LField := LPdfDocument.Pages[0].FormFields[CMultiListIndex];
+      LField.SetOptionSelected(1, True);
+      Check('Wrapper: multi select list', LField.IsOptionSelected(0) and LField.IsOptionSelected(1) and
+        LField.IsOptionSelected(2));
+      LSaved := TBytesStream.Create;
+      try
+        LPdfDocument.SaveToStream(LSaved);
+        Check('Wrapper: SaveToStream writes data', LSaved.Size > 0, IntToStr(LSaved.Size));
+        LPdfDocument.LoadFromStream(TBytesStream.Create(Copy(LSaved.Bytes, 0, LSaved.Size)), True);
+        Check('Wrapper: saved values persist',
+          LPdfDocument.Pages[0].FormFields[CCheckBoxIndex].Checked and
+          LPdfDocument.Pages[0].FormFields[CRadioAIndex].Checked and
+          (LPdfDocument.Pages[0].FormFields[CComboIndex].SelectedIndex = 2));
+      finally
+        LSaved.Free;
+      end;
     finally
       LPdfDocument.Free;
     end;

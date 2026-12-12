@@ -113,6 +113,11 @@ const
   FPDF_FORMFLAG_CHOICE_EDIT = 1 shl 18;
   FPDF_FORMFLAG_CHOICE_MULTI_SELECT = 1 shl 21;
 
+  // Flags for FPDF_SaveAsCopy / FPDF_SaveWithVersion (fpdf_save.h)
+  FPDF_INCREMENTAL = 1;
+  FPDF_NO_INCREMENTAL = 2;
+  FPDF_REMOVE_SECURITY = 3;
+
 type
   // Opaque types (pointers to internal PDFium structures)
   FPDF_DOCUMENT = type Pointer;
@@ -198,6 +203,16 @@ type
     m_FileLen: FPDF_DWORD;      // Total file length in bytes
     m_GetBlock: TFPDFFileAccessGetBlock;  // Callback to read data blocks
     m_Param: Pointer;           // Custom user data passed to callback
+  end;
+
+  // Output sink for FPDF_SaveAsCopy (fpdf_save.h). Set Version to 1 and
+  // WriteBlock; embed the record as the first field of a larger record to
+  // carry your own state, PDFium passes the pointer back to WriteBlock.
+  PFPDF_FILEWRITE = ^FPDF_FILEWRITE;
+  FPDF_FILEWRITE = record
+    Version: Integer;
+    // Returns non-zero on success. Size is 'unsigned long' in C.
+    WriteBlock: function(This: PFPDF_FILEWRITE; Data: Pointer; Size: FPDF_DWORD): Integer; cdecl;
   end;
 
   PFPDF_FORMFILLINFO = ^FPDF_FORMFILLINFO;
@@ -333,7 +348,16 @@ function FORM_SetFocusedAnnot(Form: FPDF_FORMHANDLE; Annotation: FPDF_ANNOTATION
 function FORM_SelectAllText(Form: FPDF_FORMHANDLE; Page: FPDF_PAGE): FPDF_BOOL; cdecl; external PDFIUM_DLL {$IFDEF MSWINDOWS}delayed{$ENDIF};
 procedure FORM_ReplaceSelection(Form: FPDF_FORMHANDLE; Page: FPDF_PAGE; Text: FPDF_WIDESTRING); cdecl; external PDFIUM_DLL {$IFDEF MSWINDOWS}delayed{$ENDIF};
 function FORM_ForceToKillFocus(Form: FPDF_FORMHANDLE): FPDF_BOOL; cdecl; external PDFIUM_DLL {$IFDEF MSWINDOWS}delayed{$ENDIF};
+function FORM_OnFocus(Form: FPDF_FORMHANDLE; Page: FPDF_PAGE; Modifier: Integer; PageX, PageY: Double): FPDF_BOOL; cdecl; external PDFIUM_DLL {$IFDEF MSWINDOWS}delayed{$ENDIF};
+function FORM_OnLButtonDown(Form: FPDF_FORMHANDLE; Page: FPDF_PAGE; Modifier: Integer; PageX, PageY: Double): FPDF_BOOL; cdecl; external PDFIUM_DLL {$IFDEF MSWINDOWS}delayed{$ENDIF};
+function FORM_OnLButtonUp(Form: FPDF_FORMHANDLE; Page: FPDF_PAGE; Modifier: Integer; PageX, PageY: Double): FPDF_BOOL; cdecl; external PDFIUM_DLL {$IFDEF MSWINDOWS}delayed{$ENDIF};
+function FORM_SetIndexSelected(Form: FPDF_FORMHANDLE; Page: FPDF_PAGE; Index: Integer; Selected: FPDF_BOOL): FPDF_BOOL; cdecl; external PDFIUM_DLL {$IFDEF MSWINDOWS}delayed{$ENDIF};
+function FORM_IsIndexSelected(Form: FPDF_FORMHANDLE; Page: FPDF_PAGE; Index: Integer): FPDF_BOOL; cdecl; external PDFIUM_DLL {$IFDEF MSWINDOWS}delayed{$ENDIF};
 procedure FPDF_FFLDraw(Form: FPDF_FORMHANDLE; Bitmap: FPDF_BITMAP; Page: FPDF_PAGE; X, Y, Width, Height, Rotation, Flags: Integer); cdecl; external PDFIUM_DLL {$IFDEF MSWINDOWS}delayed{$ENDIF};
+
+// Saving (fpdf_save.h)
+function FPDF_SaveAsCopy(Document: FPDF_DOCUMENT; FileWrite: PFPDF_FILEWRITE; Flags: FPDF_DWORD): FPDF_BOOL; cdecl; external PDFIUM_DLL {$IFDEF MSWINDOWS}delayed{$ENDIF};
+function FPDF_SaveWithVersion(Document: FPDF_DOCUMENT; FileWrite: PFPDF_FILEWRITE; Flags: FPDF_DWORD; FileVersion: Integer): FPDF_BOOL; cdecl; external PDFIUM_DLL {$IFDEF MSWINDOWS}delayed{$ENDIF};
 
 // Annotations and form fields (fpdf_annot.h)
 function FPDFPage_GetAnnotCount(Page: FPDF_PAGE): Integer; cdecl; external PDFIUM_DLL {$IFDEF MSWINDOWS}delayed{$ENDIF};
@@ -343,6 +367,11 @@ function FPDFAnnot_GetFormFieldType(Form: FPDF_FORMHANDLE; Annotation: FPDF_ANNO
 function FPDFAnnot_GetFormFieldFlags(Form: FPDF_FORMHANDLE; Annotation: FPDF_ANNOTATION): Integer; cdecl; external PDFIUM_DLL {$IFDEF MSWINDOWS}delayed{$ENDIF};
 function FPDFAnnot_GetFormFieldName(Form: FPDF_FORMHANDLE; Annotation: FPDF_ANNOTATION; Buffer: PWideChar; BufferBytes: FPDF_DWORD): FPDF_DWORD; cdecl; external PDFIUM_DLL {$IFDEF MSWINDOWS}delayed{$ENDIF};
 function FPDFAnnot_GetFormFieldValue(Form: FPDF_FORMHANDLE; Annotation: FPDF_ANNOTATION; Buffer: PWideChar; BufferBytes: FPDF_DWORD): FPDF_DWORD; cdecl; external PDFIUM_DLL {$IFDEF MSWINDOWS}delayed{$ENDIF};
+function FPDFAnnot_IsChecked(Form: FPDF_FORMHANDLE; Annotation: FPDF_ANNOTATION): FPDF_BOOL; cdecl; external PDFIUM_DLL {$IFDEF MSWINDOWS}delayed{$ENDIF};
+// -1 when the field has no option list
+function FPDFAnnot_GetOptionCount(Form: FPDF_FORMHANDLE; Annotation: FPDF_ANNOTATION): Integer; cdecl; external PDFIUM_DLL {$IFDEF MSWINDOWS}delayed{$ENDIF};
+function FPDFAnnot_GetOptionLabel(Form: FPDF_FORMHANDLE; Annotation: FPDF_ANNOTATION; Index: Integer; Buffer: PWideChar; BufferBytes: FPDF_DWORD): FPDF_DWORD; cdecl; external PDFIUM_DLL {$IFDEF MSWINDOWS}delayed{$ENDIF};
+function FPDFAnnot_IsOptionSelected(Form: FPDF_FORMHANDLE; Annotation: FPDF_ANNOTATION; Index: Integer): FPDF_BOOL; cdecl; external PDFIUM_DLL {$IFDEF MSWINDOWS}delayed{$ENDIF};
 // Rect in page coordinates; top holds the larger y value
 function FPDFAnnot_GetRect(Annotation: FPDF_ANNOTATION; Rect: PFS_RECTF): FPDF_BOOL; cdecl; external PDFIUM_DLL {$IFDEF MSWINDOWS}delayed{$ENDIF};
 

@@ -267,8 +267,8 @@ end;
 
 #### Form fields (TPdfForm, TPdfFormField)
 
-AcroForm fields can be listed, read and filled. The document creates the
-form fill environment on first use (`TPdfDocument.Form`) and frees it in
+AcroForm fields can be listed, read, filled and saved. The document creates
+the form fill environment on first use (`TPdfDocument.Form`) and frees it in
 `Close`. Fields belong to their page and must not be freed by the caller.
 
 - `TPdfDocument.FormType` / `HasForm` - form technology of the document
@@ -276,21 +276,41 @@ form fill environment on first use (`TPdfDocument.Form`) and frees it in
   `OnInvalidate` (page plus rectangle in PDF coordinates)
 - `TPdfDocument.RenderFormFields` - draw form fields when rendering
   (default `True`)
+- `TPdfDocument.SaveToStream` / `SaveToFile` - write the document with the
+  changed field values
 - `TPdfPage.FormFieldCount`, `FormFields[Index]`, `FindFormField(Name)`
 - `TPdfPage.DrawFormFields` - draws the widgets into a PDFium bitmap; the
   FMX and VCL renderers call it after `FPDF_RenderPageBitmap`
 - `TPdfFormField`: `Name`, `FieldType`, `Flags`, `IsReadOnly`, `IsRequired`,
-  `Rect`, `Value` (UTF-16, writable for text fields)
+  `Rect`, `Value` (UTF-16, writable for text fields and for combo boxes that
+  allow typing)
+
+Check boxes and radio buttons use `Checked`. Combo boxes and list boxes have
+`OptionCount`, `Options[Index]` (the label), `IsMultiSelect`, `SelectedIndex`,
+`IsOptionSelected(Index)` and `SetOptionSelected(Index, Selected)`. Writing
+raises `EPdfFormException` for the wrong field type and for read-only fields.
+A radio button cannot be unchecked directly, check another button of the
+group instead.
 
 ```pascal
 var
-  LField: TPdfFormField;
+  LPage: TPdfPage;
 begin
-  LField := LDoc.Pages[0].FindFormField('Name');
-  if (LField <> nil) and not LField.IsReadOnly then
-    LField.Value := 'Olaf Monien';
+  LPage := LDoc.Pages[0];
+  LPage.FindFormField('Name').Value := 'Olaf Monien';
+  LPage.FindFormField('Newsletter').Checked := True;
+  LPage.FindFormField('Country').SelectedIndex := 2;
+
+  // Writes a complete new file. psmIncremental appends to the original
+  // bytes instead. The target must not be the file that is open.
+  LDoc.SaveToFile('filled.pdf');
 end;
 ```
+
+The viewers repaint the current page when a field changes (they listen to
+`TPdfForm.OnInvalidate` through `AddInvalidateListener`, so your own
+`OnInvalidate` handler keeps working). The whole page is rendered again, not
+only the changed area.
 
 On macOS and iOS PDFium cuts characters outside the BMP (most emoji) to 16
 bit when a value is written. Reading them works on all platforms.

@@ -23,6 +23,8 @@ The probe uses the same test PDF and the same recording callbacks as
 - the wrapper classes of `DX.Pdf.Document` (`TPdfForm`, `TPdfFormField`) on
   the same document: enumeration, reading and writing UTF-16 values, field
   rect, `DrawFormFields` and closing
+- check box and radio state, combo and list box selection, and saving the
+  filled document (`SaveToStream`) with a reload
 
 The last line is `PROBE RESULT: PASS` or `PROBE RESULT: FAIL`. Every line goes
 to the memo, to `Log.d` and on POSIX also to stderr. Started with

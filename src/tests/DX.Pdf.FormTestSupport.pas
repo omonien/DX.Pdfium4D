@@ -43,6 +43,27 @@ const
   // "Neu äöü " followed by U+1F680 (rocket).
   CEditedFieldValue = 'Neu '#$00E4#$00F6#$00FC' '#$D83D#$DE80;
 
+  // Layout of CreateWidgetsPdfBytes: widget (annotation) indexes on page 0
+  CWidgetsFieldCount = 8;
+  CCheckBoxIndex = 0;         // "Agree", unchecked
+  CFixedCheckBoxIndex = 1;    // "Fixed", checked and read-only
+  CRadioAIndex = 2;           // group "Color", not selected
+  CRadioBIndex = 3;           // group "Color", selected
+  CComboIndex = 4;            // "Fruit", options Apple, Banana, Kaese (with umlaut), Banana selected
+  CEditComboIndex = 5;        // "Free", combo box that allows typing, value "Custom"
+  CListIndex = 6;             // "Size", options S, M, L, M selected
+  CMultiListIndex = 7;        // "Tags", multi select, labels One, Two, Three, One and Three selected
+
+  CCheckBoxName = 'Agree';
+  CFixedCheckBoxName = 'Fixed';
+  CRadioGroupName = 'Color';
+  CComboName = 'Fruit';
+  CEditComboName = 'Free';
+  CListName = 'Size';
+  CMultiListName = 'Tags';
+  // Third option of the "Fruit" combo box: "Käse"
+  CComboThirdOption = 'K'#$00E4'se';
+
 type
   // PDFium hands the FPDF_FORMFILLINFO pointer back to every callback.
   // Info must stay the first field, so that pointer is also a pointer to
@@ -76,6 +97,12 @@ procedure InitFormContext(var AContext: TPdfFormContext; AVersion: Integer = 1);
 ///   Minimal AcroForm PDF: one page, two text fields (see the constants above).
 /// </summary>
 function CreateAcroFormPdfBytes: TBytes;
+
+/// <summary>
+///   One page with check boxes, a radio group, combo boxes and list boxes
+///   (see the widget index constants above).
+/// </summary>
+function CreateWidgetsPdfBytes: TBytes;
 
 /// <summary>
 ///   Same page layout without an AcroForm dictionary and without annotations.
@@ -241,6 +268,69 @@ begin
     // 9, 10: normal appearance streams of the two widgets
     AppearanceStream('0.2 0.4 0.8'),
     AppearanceStream('0.8 0.4 0.2')
+  ]);
+end;
+
+function ButtonAppearance(const AGray: RawByteString): RawByteString;
+var
+  LContent: RawByteString;
+begin
+  LContent := AGray + ' g 0 0 20 20 re f';
+  Result := '<< /Type /XObject /Subtype /Form /BBox [0 0 20 20] /Length ' +
+    RawByteString(IntToStr(Length(LContent))) + ' >>'#10'stream'#10 + LContent +
+    #10'endstream';
+end;
+
+function CreateWidgetsPdfBytes: TBytes;
+const
+  CFruitOptions = '/Opt [(Apple) (Banana) ';
+begin
+  Result := BuildPdf([
+    // 1: catalog
+    '<< /Type /Catalog /Pages 2 0 R /AcroForm 5 0 R >>',
+    // 2: page tree
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    // 3: page, widgets in the order of the index constants
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 200] /Contents 4 0 R ' +
+      '/Resources << /Font << /Helv 15 0 R >> >> /Annots [6 0 R 7 0 R 8 0 R 9 0 R 10 0 R 11 0 R 12 0 R 13 0 R] >>',
+    // 4: empty content
+    '<< /Length 0 >>'#10'stream'#10#10'endstream',
+    // 5: AcroForm; the radio group is the parent object 14
+    '<< /Fields [6 0 R 7 0 R 14 0 R 10 0 R 11 0 R 12 0 R 13 0 R] /DA (/Helv 12 Tf 0 g) ' +
+      '/DR << /Font << /Helv 15 0 R >> >> >>',
+    // 6: check box, unchecked
+    '<< /Type /Annot /Subtype /Widget /FT /Btn /T (' + CCheckBoxName + ') /V /Off /AS /Off ' +
+      '/Rect [20 160 40 180] /F 4 /P 3 0 R /AP << /N << /Yes 16 0 R /Off 17 0 R >> >> >>',
+    // 7: read-only check box, checked
+    '<< /Type /Annot /Subtype /Widget /FT /Btn /Ff 1 /T (' + CFixedCheckBoxName + ') /V /Yes /AS /Yes ' +
+      '/Rect [60 160 80 180] /F 4 /P 3 0 R /AP << /N << /Yes 16 0 R /Off 17 0 R >> >> >>',
+    // 8, 9: radio buttons A and B of the group
+    '<< /Type /Annot /Subtype /Widget /Parent 14 0 R /AS /Off /Rect [20 120 40 140] /F 4 /P 3 0 R ' +
+      '/AP << /N << /A 16 0 R /Off 17 0 R >> >> >>',
+    '<< /Type /Annot /Subtype /Widget /Parent 14 0 R /AS /B /Rect [60 120 80 140] /F 4 /P 3 0 R ' +
+      '/AP << /N << /B 16 0 R /Off 17 0 R >> >> >>',
+    // 10: combo box
+    '<< /Type /Annot /Subtype /Widget /FT /Ch /Ff 131072 /T (' + CComboName + ') ' + CFruitOptions +
+      Utf16BEHexString(CComboThirdOption) + '] /V (Banana) /DA (/Helv 12 Tf 0 g) ' +
+      '/Rect [20 80 140 100] /F 4 /P 3 0 R /MK << /BG [1 1 0.8] >> >>',
+    // 11: combo box that allows typing (combo + edit)
+    '<< /Type /Annot /Subtype /Widget /FT /Ch /Ff 393216 /T (' + CEditComboName + ') ' + CFruitOptions +
+      Utf16BEHexString(CComboThirdOption) + '] /V (Custom) /DA (/Helv 12 Tf 0 g) ' +
+      '/Rect [160 80 280 100] /F 4 /P 3 0 R /MK << /BG [1 1 0.8] >> >>',
+    // 12: list box
+    '<< /Type /Annot /Subtype /Widget /FT /Ch /T (' + CListName + ') /Opt [(S) (M) (L)] /V (M) /I [1] ' +
+      '/DA (/Helv 12 Tf 0 g) /Rect [20 10 140 70] /F 4 /P 3 0 R /MK << /BG [0.9 1 0.9] >> >>',
+    // 13: multi select list box with export value and label per option
+    '<< /Type /Annot /Subtype /Widget /FT /Ch /Ff 2097152 /T (' + CMultiListName + ') ' +
+      '/Opt [[(1) (One)] [(2) (Two)] [(3) (Three)]] /V [(1) (3)] /I [0 2] ' +
+      '/DA (/Helv 12 Tf 0 g) /Rect [160 10 280 70] /F 4 /P 3 0 R /MK << /BG [0.9 1 0.9] >> >>',
+    // 14: radio group (radio + no toggle to off)
+    '<< /FT /Btn /Ff 49152 /T (' + CRadioGroupName + ') /V /B /Kids [8 0 R 9 0 R] >>',
+    // 15: font
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>',
+    // 16, 17: on and off appearance of the buttons
+    ButtonAppearance('0.2'),
+    ButtonAppearance('0.9')
   ]);
 end;
 
