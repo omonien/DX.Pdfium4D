@@ -189,7 +189,8 @@ type
     Version: Integer;
     UserFontPaths: PPAnsiChar;
     Isolate: Pointer;
-    V8EmbedderSlot: FPDF_DWORD;
+    // C 'unsigned int', always 32-bit, unlike FPDF_DWORD on 64-bit POSIX
+    V8EmbedderSlot: Cardinal;
   end;
 
   // Callback function for custom file access
