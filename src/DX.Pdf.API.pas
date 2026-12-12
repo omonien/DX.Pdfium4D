@@ -91,9 +91,27 @@ const
   FPDF_MATCHWHOLEWORD = $00000002;
 
   // Interactive form type, field type and field flags
+  FORMTYPE_NONE = 0;
   FORMTYPE_ACRO_FORM = 1;
+  FORMTYPE_XFA_FULL = 2;
+  FORMTYPE_XFA_FOREGROUND = 3;
+  FPDF_FORMFIELD_UNKNOWN = 0;
+  FPDF_FORMFIELD_PUSHBUTTON = 1;
+  FPDF_FORMFIELD_CHECKBOX = 2;
+  FPDF_FORMFIELD_RADIOBUTTON = 3;
+  FPDF_FORMFIELD_COMBOBOX = 4;
+  FPDF_FORMFIELD_LISTBOX = 5;
   FPDF_FORMFIELD_TEXTFIELD = 6;
+  FPDF_FORMFIELD_SIGNATURE = 7;
+  FPDF_FORMFLAG_NONE = 0;
   FPDF_FORMFLAG_READONLY = 1;
+  FPDF_FORMFLAG_REQUIRED = 2;
+  FPDF_FORMFLAG_NOEXPORT = 4;
+  FPDF_FORMFLAG_TEXT_MULTILINE = 1 shl 12;
+  FPDF_FORMFLAG_TEXT_PASSWORD = 1 shl 13;
+  FPDF_FORMFLAG_CHOICE_COMBO = 1 shl 17;
+  FPDF_FORMFLAG_CHOICE_EDIT = 1 shl 18;
+  FPDF_FORMFLAG_CHOICE_MULTI_SELECT = 1 shl 21;
 
 type
   // Opaque types (pointers to internal PDFium structures)
@@ -325,6 +343,8 @@ function FPDFAnnot_GetFormFieldType(Form: FPDF_FORMHANDLE; Annotation: FPDF_ANNO
 function FPDFAnnot_GetFormFieldFlags(Form: FPDF_FORMHANDLE; Annotation: FPDF_ANNOTATION): Integer; cdecl; external PDFIUM_DLL {$IFDEF MSWINDOWS}delayed{$ENDIF};
 function FPDFAnnot_GetFormFieldName(Form: FPDF_FORMHANDLE; Annotation: FPDF_ANNOTATION; Buffer: PWideChar; BufferBytes: FPDF_DWORD): FPDF_DWORD; cdecl; external PDFIUM_DLL {$IFDEF MSWINDOWS}delayed{$ENDIF};
 function FPDFAnnot_GetFormFieldValue(Form: FPDF_FORMHANDLE; Annotation: FPDF_ANNOTATION; Buffer: PWideChar; BufferBytes: FPDF_DWORD): FPDF_DWORD; cdecl; external PDFIUM_DLL {$IFDEF MSWINDOWS}delayed{$ENDIF};
+// Rect in page coordinates; top holds the larger y value
+function FPDFAnnot_GetRect(Annotation: FPDF_ANNOTATION; Rect: PFS_RECTF): FPDF_BOOL; cdecl; external PDFIUM_DLL {$IFDEF MSWINDOWS}delayed{$ENDIF};
 
 {$WARN SYMBOL_PLATFORM DEFAULT}
 

@@ -15,6 +15,7 @@ program DxPdfFormProbeConsole;
 uses
   System.SysUtils,
   DX.Pdf.API in '..\..\DX.Pdf.API.pas',
+  DX.Pdf.Document in '..\..\DX.Pdf.Document.pas',
   DX.Pdf.FormTestSupport in '..\DX.Pdf.FormTestSupport.pas',
   DX.Pdf.FormProbe.Runner in 'DX.Pdf.FormProbe.Runner.pas';
 

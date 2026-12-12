@@ -265,6 +265,36 @@ begin
 end;
 ```
 
+#### Form fields (TPdfForm, TPdfFormField)
+
+AcroForm fields can be listed, read and filled. The document creates the
+form fill environment on first use (`TPdfDocument.Form`) and frees it in
+`Close`. Fields belong to their page and must not be freed by the caller.
+
+- `TPdfDocument.FormType` / `HasForm` - form technology of the document
+- `TPdfDocument.Form` - the form environment with `OnChange` and
+  `OnInvalidate` (page plus rectangle in PDF coordinates)
+- `TPdfDocument.RenderFormFields` - draw form fields when rendering
+  (default `True`)
+- `TPdfPage.FormFieldCount`, `FormFields[Index]`, `FindFormField(Name)`
+- `TPdfPage.DrawFormFields` - draws the widgets into a PDFium bitmap; the
+  FMX and VCL renderers call it after `FPDF_RenderPageBitmap`
+- `TPdfFormField`: `Name`, `FieldType`, `Flags`, `IsReadOnly`, `IsRequired`,
+  `Rect`, `Value` (UTF-16, writable for text fields)
+
+```pascal
+var
+  LField: TPdfFormField;
+begin
+  LField := LDoc.Pages[0].FindFormField('Name');
+  if (LField <> nil) and not LField.IsReadOnly then
+    LField.Value := 'Olaf Monien';
+end;
+```
+
+On macOS and iOS PDFium cuts characters outside the BMP (most emoji) to 16
+bit when a value is written. Reading them works on all platforms.
+
 ---
 
 ### DX.Pdf.Viewer.FMX
