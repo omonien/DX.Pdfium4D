@@ -30,10 +30,45 @@ type
   EPdfLoadException = class(EPdfException);
   EPdfPageException = class(EPdfException);
   EPdfRenderException = class(EPdfException);
+  EPdfFormException = class(EPdfException);
+  EPdfSaveException = class(EPdfException);
 
   TPdfPage = class;
   TPdfDocument = class;
   TPdfStreamAdapter = class;
+  TPdfForm = class;
+  TPdfFormField = class;
+
+  /// <summary>
+  /// Form technology used by a document (FPDF_GetFormType)
+  /// </summary>
+  TPdfFormType = (pftNone, pftAcroForm, pftXfaFull, pftXfaForeground);
+
+  /// <summary>
+  /// Type of an interactive form field (FPDF_FORMFIELD_*)
+  /// </summary>
+  TPdfFormFieldType = (fftUnknown, fftPushButton, fftCheckBox, fftRadioButton,
+    fftComboBox, fftListBox, fftTextField, fftSignature);
+
+  /// <summary>
+  /// How TPdfDocument.SaveToFile and SaveToStream write the document
+  /// (flags of FPDF_SaveAsCopy)
+  /// </summary>
+  /// <remarks>
+  /// psmFullRewrite writes a complete new file. psmIncremental appends the
+  /// changes to the original bytes, which keeps signatures of the original
+  /// valid. psmRemoveSecurity writes a full copy without encryption.
+  /// </remarks>
+  TPdfSaveMode = (psmFullRewrite, psmIncremental, psmRemoveSecurity);
+
+  /// <summary>
+  /// Called when PDFium wants a part of a page repainted, for example after
+  /// a field value changed. ARect is in PDF page coordinates (origin
+  /// bottom-left, Y up) and normalized: Top holds the larger Y. APage is nil
+  /// when the page is not known to the form.
+  /// </summary>
+  TPdfFormInvalidateEvent = procedure(ASender: TObject; APage: TPdfPage;
+    const ARect: TRectF) of object;
 
   /// <summary>
   /// Adapter class that bridges TStream to PDFium's FPDF_FILEACCESS interface
@@ -91,9 +126,17 @@ type
     FWidth: Double;
     FHeight: Double;
     FSearchNotifies: TList<TSearchNotify>;
+    // Set while the page is registered with the document's form
+    // environment (FORM_OnAfterLoadPage was called)
+    FForm: TPdfForm;
+    FFormFields: TObjectList<TPdfFormField>;
     function GetRotation: Integer;
     procedure AddSearchNotify(ASearch: TSearchNotify);
     procedure RemoveSearchNotify(ASearch: TSearchNotify);
+    procedure LoadFormFields;
+    procedure FreeFormFields;
+    function GetFormFieldCount: Integer;
+    function GetFormField(AIndex: Integer): TPdfFormField;
   public
     constructor Create(ADocument: TPdfDocument; APageIndex: Integer);
     destructor Destroy; override;
@@ -185,6 +228,235 @@ type
     /// </summary>
     function PageToDevice(AStartX, AStartY, ASizeX, ASizeY, ARotate: Integer;
       APageX, APageY: Double; out ADeviceX, ADeviceY: Integer): Boolean;
+
+    /// <summary>
+    /// Returns the form field with the given fully qualified name, or nil.
+    /// When several widgets share a name (radio groups), the first one is
+    /// returned.
+    /// </summary>
+    function FindFormField(const AName: string): TPdfFormField;
+
+    /// <summary>
+    /// Draws the interactive form fields of this page into ABitmap
+    /// (FPDF_FFLDraw). FPDF_RenderPageBitmap does not draw widgets, so the
+    /// renderers call this right after it, with the same position, size,
+    /// rotation and flags. Does nothing when the document has no form or
+    /// TPdfDocument.RenderFormFields is False.
+    /// </summary>
+    procedure DrawFormFields(ABitmap: FPDF_BITMAP; AStartX, AStartY, ASizeX, ASizeY,
+      ARotate, AFlags: Integer);
+
+    /// <summary>
+    /// Number of form fields (widget annotations) on this page. The first
+    /// access creates the document's form environment.
+    /// </summary>
+    property FormFieldCount: Integer read GetFormFieldCount;
+
+    /// <summary>
+    /// Form fields of this page, one entry per widget. The page owns the
+    /// instances - do NOT free them. They stay valid until the page or the
+    /// document is closed.
+    /// </summary>
+    property FormFields[AIndex: Integer]: TPdfFormField read GetFormField;
+  end;
+
+  /// <summary>
+  /// One interactive form field widget on a page. Created and owned by
+  /// TPdfPage (see TPdfPage.FormFields).
+  /// </summary>
+  TPdfFormField = class
+  private
+    FPage: TPdfPage;
+    FAnnotIndex: Integer;
+    FHandle: FPDF_ANNOTATION;
+    FFieldType: TPdfFormFieldType;
+    function GetFormHandle: FPDF_FORMHANDLE;
+    function BeginEdit: FPDF_FORMHANDLE;
+    procedure EndEdit(AForm: FPDF_FORMHANDLE);
+    procedure RequireWritable;
+    procedure RequireChoiceField;
+    function GetName: string;
+    function GetValue: string;
+    procedure SetValue(const AValue: string);
+    function GetChecked: Boolean;
+    procedure SetChecked(AValue: Boolean);
+    function GetOptionCount: Integer;
+    function GetOption(AIndex: Integer): string;
+    function GetSelectedIndex: Integer;
+    procedure SetSelectedIndex(AValue: Integer);
+    function GetIsMultiSelect: Boolean;
+    function GetFlags: Integer;
+    function GetIsReadOnly: Boolean;
+    function GetIsRequired: Boolean;
+    function GetRect: TRectF;
+  public
+    constructor Create(APage: TPdfPage; AAnnotIndex: Integer; AHandle: FPDF_ANNOTATION;
+      AFieldType: TPdfFormFieldType);
+    destructor Destroy; override;
+
+    /// <summary>
+    /// Page the field belongs to
+    /// </summary>
+    property Page: TPdfPage read FPage;
+
+    /// <summary>
+    /// Index of the widget annotation on the page (FPDFPage_GetAnnot)
+    /// </summary>
+    property AnnotIndex: Integer read FAnnotIndex;
+
+    /// <summary>
+    /// Internal PDFium annotation handle
+    /// </summary>
+    property Handle: FPDF_ANNOTATION read FHandle;
+
+    property FieldType: TPdfFormFieldType read FFieldType;
+
+    /// <summary>
+    /// Fully qualified field name, e.g. "address.street"
+    /// </summary>
+    property Name: string read GetName;
+
+    /// <summary>
+    /// Raw field flags (FPDF_FORMFLAG_* values)
+    /// </summary>
+    property Flags: Integer read GetFlags;
+
+    property IsReadOnly: Boolean read GetIsReadOnly;
+    property IsRequired: Boolean read GetIsRequired;
+
+    /// <summary>
+    /// Widget rectangle in PDF page coordinates (origin bottom-left, Y up).
+    /// Top holds the larger Y, like TPdfPage.GetRect.
+    /// </summary>
+    property Rect: TRectF read GetRect;
+
+    /// <summary>
+    /// Field value as UTF-16 text. Writing is supported for text fields only
+    /// and goes through PDFium's form filler (focus, select all, replace
+    /// selection, kill focus), so PDFium applies the field rules such as
+    /// MaxLen, regenerates the appearance and fires OnInvalidate and
+    /// OnChange of TPdfDocument.Form. Raises EPdfFormException for read-only
+    /// fields and for other field types.
+    /// </summary>
+    /// <remarks>
+    /// PDFium limitation on Apple platforms (macOS, iOS): wchar_t is 32 bit
+    /// there, and PDFium's edit control stores each inserted character as
+    /// uint16_t. Characters outside the BMP (most emoji) are truncated when
+    /// written, U+1F680 becomes U+F680. Reading such values works on all
+    /// platforms.
+    /// </remarks>
+    property Value: string read GetValue write SetValue;
+
+    /// <summary>
+    /// State of a check box or radio button. Setting it clicks the widget
+    /// through PDFium, so the field rules (export value, radio groups) apply.
+    /// A radio button cannot be unchecked directly: check another button of
+    /// the group instead. Raises EPdfFormException for other field types,
+    /// read-only fields, and when PDFium does not change the state.
+    /// </summary>
+    property Checked: Boolean read GetChecked write SetChecked;
+
+    /// <summary>
+    /// Number of options of a combo box or list box. Raises
+    /// EPdfFormException for other field types.
+    /// </summary>
+    property OptionCount: Integer read GetOptionCount;
+
+    /// <summary>
+    /// Label of an option (0-based) as shown to the user
+    /// </summary>
+    property Options[AIndex: Integer]: string read GetOption;
+
+    /// <summary>
+    /// True for a list box that allows more than one selected option
+    /// </summary>
+    property IsMultiSelect: Boolean read GetIsMultiSelect;
+
+    /// <summary>
+    /// Index of the first selected option, or -1. Setting it selects that
+    /// option and deselects all others; -1 clears a list box (a combo box
+    /// always keeps one option). Raises EPdfFormException for other field
+    /// types and read-only fields.
+    /// </summary>
+    property SelectedIndex: Integer read GetSelectedIndex write SetSelectedIndex;
+
+    function IsOptionSelected(AIndex: Integer): Boolean;
+
+    /// <summary>
+    /// Selects or deselects one option. In a list box without multi select,
+    /// selecting replaces the previous selection.
+    /// </summary>
+    procedure SetOptionSelected(AIndex: Integer; ASelected: Boolean);
+  end;
+
+  /// <summary>
+  /// Form fill environment of a document (FPDFDOC_InitFormFillEnvironment).
+  /// Created on demand by TPdfDocument.Form and owned by the document. It
+  /// registers the document's pages with PDFium (FORM_OnAfterLoadPage /
+  /// FORM_OnBeforeClosePage) for as long as both exist.
+  /// </summary>
+  TPdfForm = class
+  private type
+    PFormFillInfo = ^TFormFillInfo;
+    TFormFillInfo = record
+      // Must stay the first field: PDFium passes a pointer to Info back to
+      // every callback, which is then also a pointer to the whole record
+      Info: FPDF_FORMFILLINFO;
+      Form: TPdfForm;
+    end;
+  private
+    FDocument: TPdfDocument;
+    FHandle: FPDF_FORMHANDLE;
+    // PDFium keeps a pointer to this record until
+    // FPDFDOC_ExitFormFillEnvironment returns, so it lives in the object
+    FFillInfo: TFormFillInfo;
+    FPages: TList<TPdfPage>;
+    FOnInvalidate: TPdfFormInvalidateEvent;
+    FOnChange: TNotifyEvent;
+    FInvalidateListeners: TList<TPdfFormInvalidateEvent>;
+    procedure AttachPage(APage: TPdfPage);
+    procedure DetachPage(APage: TPdfPage);
+    function FindPage(AHandle: FPDF_PAGE): TPdfPage;
+    class procedure InvalidateCallback(AInfo: PFPDF_FORMFILLINFO; APage: FPDF_PAGE;
+      ALeft, ATop, ARight, ABottom: Double); cdecl; static;
+    class procedure ChangeCallback(AInfo: PFPDF_FORMFILLINFO); cdecl; static;
+  public
+    /// <summary>
+    /// Use TPdfDocument.Form instead of creating instances directly
+    /// </summary>
+    constructor Create(ADocument: TPdfDocument);
+    destructor Destroy; override;
+
+    /// <summary>
+    /// Removes the focus from the focused field and commits its edit
+    /// </summary>
+    function KillFocus: Boolean;
+
+    /// <summary>
+    /// Registers an additional handler for invalidate notifications. Unlike
+    /// OnInvalidate, which belongs to the application, listeners are meant
+    /// for components such as the viewers, so they never replace a handler
+    /// the application assigned. Listeners die with the form.
+    /// </summary>
+    procedure AddInvalidateListener(const AListener: TPdfFormInvalidateEvent);
+    procedure RemoveInvalidateListener(const AListener: TPdfFormInvalidateEvent);
+
+    property Document: TPdfDocument read FDocument;
+
+    /// <summary>
+    /// Internal PDFium form handle
+    /// </summary>
+    property Handle: FPDF_FORMHANDLE read FHandle;
+
+    /// <summary>
+    /// Fired when PDFium asks for a repaint of a page area
+    /// </summary>
+    property OnInvalidate: TPdfFormInvalidateEvent read FOnInvalidate write FOnInvalidate;
+
+    /// <summary>
+    /// Fired when the content of a form field changed
+    /// </summary>
+    property OnChange: TNotifyEvent read FOnChange write FOnChange;
   end;
 
   /// <summary>
@@ -197,7 +469,14 @@ type
     FFileName: string;
     FStreamAdapter: TPdfStreamAdapter; // Stream adapter must remain valid while document is open!
     FPages: TArray<TPdfPage>;
+    FForm: TPdfForm;
+    FRenderFormFields: Boolean;
     function GetPage(AIndex: Integer): TPdfPage;
+    function GetForm: TPdfForm;
+    function GetFormType: TPdfFormType;
+  protected
+    function SaveWithFlags(AStream: TStream; AMode: TPdfSaveMode;
+      AFileVersion: Integer): Boolean; virtual;
   public
     constructor Create;
     destructor Destroy; override;
@@ -220,6 +499,24 @@ type
     /// <param name="AOwnsStream">If true, the document takes ownership and will free the stream on Close</param>
     /// <param name="APassword">Optional password for encrypted PDFs</param>
     procedure LoadFromStream(AStream: TStream; AOwnsStream: Boolean = False; const APassword: string = '');
+
+    /// <summary>
+    /// Writes the document, including changed form field values, to a
+    /// stream. A pending edit in the form is committed first.
+    /// </summary>
+    /// <param name="AMode">Full rewrite (default), incremental or without security</param>
+    /// <param name="AFileVersion">PDF version times ten (17 for 1.7); 0 keeps the version of the document</param>
+    procedure SaveToStream(AStream: TStream; AMode: TPdfSaveMode = psmFullRewrite;
+      AFileVersion: Integer = 0);
+
+    /// <summary>
+    /// Writes the document to a file, see SaveToStream. The target must not
+    /// be the file the document was loaded from, because PDFium keeps that
+    /// file open; raises EPdfSaveException in that case. The target is
+    /// replaced only after a complete save to a sibling temporary file.
+    /// </summary>
+    procedure SaveToFile(const AFileName: string; AMode: TPdfSaveMode = psmFullRewrite;
+      AFileVersion: Integer = 0);
 
     /// <summary>
     /// Closes the currently loaded document
@@ -255,6 +552,33 @@ type
     /// Checks if the document is PDF/A compliant and returns the version (e.g., "PDF/A-1b", "PDF/A-2u")
     /// </summary>
     function GetPdfAInfo: string;
+
+    /// <summary>
+    /// True when the document contains an interactive form
+    /// </summary>
+    function HasForm: Boolean;
+
+    /// <summary>
+    /// True when the form environment exists (TPdfDocument.Form was used)
+    /// </summary>
+    function IsFormActive: Boolean;
+
+    /// <summary>
+    /// Form technology of the document; pftNone when no document is loaded
+    /// </summary>
+    property FormType: TPdfFormType read GetFormType;
+
+    /// <summary>
+    /// Form fill environment, created on first access and freed by Close.
+    /// The document owns it - do NOT free it manually.
+    /// </summary>
+    property Form: TPdfForm read GetForm;
+
+    /// <summary>
+    /// When True (default), rendering a page of a document with a form also
+    /// draws its form fields. This creates the form environment on demand.
+    /// </summary>
+    property RenderFormFields: Boolean read FRenderFormFields write FRenderFormFields;
 
     /// <summary>
     /// Number of pages in the document
@@ -316,6 +640,14 @@ type
 implementation
 
 uses
+  {$IFDEF MSWINDOWS}
+  Winapi.Windows,
+  {$ELSE}
+  Posix.Fcntl,
+  Posix.Stdio,
+  Posix.SysStat,
+  Posix.Unistd,
+  {$ENDIF}
   System.Math;
 
 function ConvertPDFCoordsToCanvas(PDFRect: TRectF; PageHeight: Double; CanvasDPI: Integer = 96): TRectF;
@@ -455,6 +787,8 @@ begin
   FFileName := '';
   FStreamAdapter := nil;
   FPages := nil;
+  FForm := nil;
+  FRenderFormFields := True;
   TPdfLibrary.Initialize;
 end;
 
@@ -552,6 +886,9 @@ begin
   for I := 0 to High(FPages) do
     FreeAndNil(FPages[I]);
   FPages := nil;
+
+  // The form environment must be gone before the document is closed
+  FreeAndNil(FForm);
 
   if FHandle <> nil then
   begin
@@ -685,6 +1022,189 @@ begin
   end;
 end;
 
+type
+  // PDFium passes the FPDF_FILEWRITE pointer back to WriteBlock, so the
+  // record doubles as a pointer to the whole writer
+  TPdfStreamWriter = record
+    FileWrite: FPDF_FILEWRITE;
+    Stream: TStream;
+    // Not every PDFium version stops at a failed WriteBlock, so the
+    // failure is remembered here
+    Failed: Boolean;
+  end;
+  PPdfStreamWriter = ^TPdfStreamWriter;
+
+function StreamWriteBlock(AThis: PFPDF_FILEWRITE; AData: Pointer; ASize: FPDF_DWORD): Integer; cdecl;
+begin
+  Result := 0;
+  try
+    if ASize > 0 then
+      PPdfStreamWriter(AThis)^.Stream.WriteBuffer(AData^, Integer(ASize));
+    Result := 1;
+  except
+    // Exceptions must not unwind into PDFium; zero reports the failure
+    PPdfStreamWriter(AThis)^.Failed := True;
+  end;
+end;
+
+function TPdfDocument.SaveWithFlags(AStream: TStream; AMode: TPdfSaveMode;
+  AFileVersion: Integer): Boolean;
+var
+  LWriter: TPdfStreamWriter;
+  LFlags: FPDF_DWORD;
+begin
+  case AMode of
+    psmIncremental:
+      LFlags := FPDF_INCREMENTAL;
+    psmRemoveSecurity:
+      LFlags := FPDF_REMOVE_SECURITY;
+  else
+    LFlags := FPDF_NO_INCREMENTAL;
+  end;
+  LWriter.FileWrite.Version := 1;
+  LWriter.FileWrite.WriteBlock := StreamWriteBlock;
+  LWriter.Stream := AStream;
+  LWriter.Failed := False;
+  if AFileVersion > 0 then
+    Result := FPDF_BoolToBoolean(FPDF_SaveWithVersion(FHandle, @LWriter.FileWrite, LFlags, AFileVersion))
+  else
+    Result := FPDF_BoolToBoolean(FPDF_SaveAsCopy(FHandle, @LWriter.FileWrite, LFlags));
+  Result := Result and not LWriter.Failed;
+end;
+
+procedure TPdfDocument.SaveToStream(AStream: TStream; AMode: TPdfSaveMode; AFileVersion: Integer);
+begin
+  if not IsLoaded then
+    raise EPdfSaveException.Create('No document loaded');
+  // Commits an edit that is still in progress, so it ends up in the file
+  if FForm <> nil then
+    FForm.KillFocus;
+  if not SaveWithFlags(AStream, AMode, AFileVersion) then
+    raise EPdfSaveException.Create('Failed to save the document');
+end;
+
+procedure TPdfDocument.SaveToFile(const AFileName: string; AMode: TPdfSaveMode;
+  AFileVersion: Integer);
+var
+  LTargetName: string;
+  LTempName: string;
+  LHandle: THandle;
+  LStream: THandleStream;
+  LReplaced: Boolean;
+  LClosed: Boolean;
+  LCloseError: Integer;
+  {$IFNDEF MSWINDOWS}
+  LTempNameUtf8: UTF8String;
+  LTargetNameUtf8: UTF8String;
+  {$ENDIF}
+begin
+  if not IsLoaded then
+    raise EPdfSaveException.Create('No document loaded');
+  LTargetName := ExpandFileName(AFileName);
+  if (FFileName <> '') and SameFileName(ExpandFileName(FFileName), LTargetName) then
+    raise EPdfSaveException.CreateFmt('Cannot save over the open source file: %s', [AFileName]);
+
+  // A sibling file keeps the final replacement on the same filesystem.
+  LTempName := ExtractFilePath(LTargetName) + 'dx-pdf-save-' + TGUID.NewGuid.ToString + '.tmp';
+  {$IFDEF MSWINDOWS}
+  LHandle := CreateFileW(PWideChar(LTempName), GENERIC_WRITE, 0, nil, CREATE_NEW,
+    FILE_ATTRIBUTE_NORMAL, 0);
+  {$ELSE}
+  LTempNameUtf8 := UTF8String(LTempName);
+  LTargetNameUtf8 := UTF8String(LTargetName);
+  LHandle := Posix.Fcntl.open(PAnsiChar(LTempNameUtf8), O_WRONLY or O_CREAT or O_EXCL,
+    S_IRUSR or S_IWUSR);
+  {$ENDIF}
+  {$IFDEF MSWINDOWS}
+  if LHandle = INVALID_HANDLE_VALUE then
+  {$ELSE}
+  if Integer(LHandle) < 0 then
+  {$ENDIF}
+    raise EPdfSaveException.CreateFmt('Cannot create a temporary PDF for %s: %s',
+      [AFileName, SysErrorMessage(GetLastOSError)]);
+
+  LReplaced := False;
+  LCloseError := 0;
+  try
+    try
+      LStream := THandleStream.Create(LHandle);
+      try
+        SaveToStream(LStream, AMode, AFileVersion);
+      finally
+        LStream.Free;
+      end;
+    finally
+      // THandleStream does not own the handle. Report a close error only
+      // when the write itself succeeded, so it cannot hide a write error.
+      {$IFDEF MSWINDOWS}
+      LClosed := CloseHandle(LHandle);
+      {$ELSE}
+      LClosed := Posix.Unistd.close(Integer(LHandle)) = 0;
+      {$ENDIF}
+      if not LClosed then
+        LCloseError := GetLastOSError;
+    end;
+    if not LClosed then
+      raise EPdfSaveException.CreateFmt('Cannot close the temporary PDF for %s: %s',
+        [AFileName, SysErrorMessage(LCloseError)]);
+
+    {$IFDEF MSWINDOWS}
+    LReplaced := MoveFileExW(PWideChar(LTempName), PWideChar(LTargetName),
+      MOVEFILE_REPLACE_EXISTING);
+    {$ELSE}
+    LReplaced := Posix.Stdio.rename(PAnsiChar(LTempNameUtf8), PAnsiChar(LTargetNameUtf8)) = 0;
+    {$ENDIF}
+    if not LReplaced then
+      raise EPdfSaveException.CreateFmt('Cannot replace PDF %s: %s',
+        [AFileName, SysErrorMessage(GetLastOSError)]);
+  finally
+    if not LReplaced then
+      System.SysUtils.DeleteFile(LTempName);
+  end;
+end;
+
+function TPdfDocument.GetFormType: TPdfFormType;
+begin
+  Result := pftNone;
+  if not IsLoaded then
+    Exit;
+  case FPDF_GetFormType(FHandle) of
+    FORMTYPE_ACRO_FORM:
+      Result := pftAcroForm;
+    FORMTYPE_XFA_FULL:
+      Result := pftXfaFull;
+    FORMTYPE_XFA_FOREGROUND:
+      Result := pftXfaForeground;
+  end;
+end;
+
+function TPdfDocument.HasForm: Boolean;
+begin
+  Result := GetFormType <> pftNone;
+end;
+
+function TPdfDocument.IsFormActive: Boolean;
+begin
+  Result := FForm <> nil;
+end;
+
+function TPdfDocument.GetForm: TPdfForm;
+var
+  LPage: TPdfPage;
+begin
+  if not IsLoaded then
+    raise EPdfFormException.Create('No document loaded');
+  if FForm = nil then
+  begin
+    FForm := TPdfForm.Create(Self);
+    // Pages loaded before the form environment existed
+    for LPage in FPages do
+      if LPage <> nil then
+        FForm.AttachPage(LPage);
+  end;
+  Result := FForm;
+end;
+
 { TPdfPage }
 
 procedure TPdfPage.AddSearchNotify(ASearch: TSearchNotify);
@@ -713,10 +1233,17 @@ begin
 
   FWidth := FPDF_GetPageWidth(FHandle);
   FHeight := FPDF_GetPageHeight(FHandle);
+
+  if FDocument.FForm <> nil then
+    FDocument.FForm.AttachPage(Self);
 end;
 
 destructor TPdfPage.Destroy;
 begin
+  // Form fields and the form registration go before the page handle
+  FreeFormFields;
+  if FForm <> nil then
+    FForm.DetachPage(Self);
   if FHandleText <> nil then
     FPDFText_ClosePage(FHandleText);
   if FHandle <> nil then
@@ -871,6 +1398,447 @@ end;
 procedure TPdfPage.RemoveSearchNotify(ASearch: TSearchNotify);
 begin
   FSearchNotifies.Remove(ASearch);
+end;
+
+procedure TPdfPage.LoadFormFields;
+var
+  LForm: TPdfForm;
+  LIndex: Integer;
+  LAnnot: FPDF_ANNOTATION;
+  LType: Integer;
+begin
+  if FFormFields <> nil then
+    Exit;
+  LForm := FDocument.Form;
+  LForm.AttachPage(Self);
+  FFormFields := TObjectList<TPdfFormField>.Create(True);
+  for LIndex := 0 to FPDFPage_GetAnnotCount(FHandle) - 1 do
+  begin
+    LAnnot := FPDFPage_GetAnnot(FHandle, LIndex);
+    if LAnnot = nil then
+      Continue;
+    // -1 for annotations that are not form widgets
+    LType := FPDFAnnot_GetFormFieldType(LForm.Handle, LAnnot);
+    if (LType > FPDF_FORMFIELD_UNKNOWN) and (LType <= FPDF_FORMFIELD_SIGNATURE) then
+      FFormFields.Add(TPdfFormField.Create(Self, LIndex, LAnnot, TPdfFormFieldType(LType)))
+    else
+      FPDFPage_CloseAnnot(LAnnot);
+  end;
+end;
+
+procedure TPdfPage.FreeFormFields;
+begin
+  FreeAndNil(FFormFields);
+end;
+
+function TPdfPage.GetFormFieldCount: Integer;
+begin
+  LoadFormFields;
+  Result := FFormFields.Count;
+end;
+
+function TPdfPage.GetFormField(AIndex: Integer): TPdfFormField;
+begin
+  LoadFormFields;
+  if (AIndex < 0) or (AIndex >= FFormFields.Count) then
+    raise EPdfFormException.CreateFmt('Form field index out of range: %d (valid range: 0-%d)',
+      [AIndex, FFormFields.Count - 1]);
+  Result := FFormFields[AIndex];
+end;
+
+function TPdfPage.FindFormField(const AName: string): TPdfFormField;
+var
+  LField: TPdfFormField;
+begin
+  LoadFormFields;
+  for LField in FFormFields do
+    if LField.Name = AName then
+      Exit(LField);
+  Result := nil;
+end;
+
+procedure TPdfPage.DrawFormFields(ABitmap: FPDF_BITMAP; AStartX, AStartY, ASizeX, ASizeY,
+  ARotate, AFlags: Integer);
+begin
+  if (FHandle = nil) or (ABitmap = nil) then
+    Exit;
+  if FForm = nil then
+  begin
+    if not (FDocument.RenderFormFields and FDocument.HasForm) then
+      Exit;
+    FDocument.Form.AttachPage(Self);
+  end;
+  FPDF_FFLDraw(FForm.Handle, ABitmap, FHandle, AStartX, AStartY, ASizeX, ASizeY, ARotate, AFlags);
+end;
+
+{ TPdfFormField }
+
+type
+  TFormFieldTextGetter = function(Form: FPDF_FORMHANDLE; Annotation: FPDF_ANNOTATION;
+    Buffer: PWideChar; BufferBytes: FPDF_DWORD): FPDF_DWORD; cdecl;
+
+// Two-step read: ask for the size in bytes (including the terminating
+// zero), then fill a buffer of that size
+function ReadFormFieldText(AGetter: TFormFieldTextGetter; AForm: FPDF_FORMHANDLE;
+  AAnnotation: FPDF_ANNOTATION): string;
+var
+  LBytes: FPDF_DWORD;
+  LBuffer: TArray<WideChar>;
+begin
+  Result := '';
+  LBytes := AGetter(AForm, AAnnotation, nil, 0);
+  if LBytes <= SizeOf(WideChar) then
+    Exit;
+  SetLength(LBuffer, LBytes div SizeOf(WideChar));
+  AGetter(AForm, AAnnotation, @LBuffer[0], LBytes);
+  SetString(Result, PWideChar(@LBuffer[0]), Length(LBuffer) - 1);
+end;
+
+constructor TPdfFormField.Create(APage: TPdfPage; AAnnotIndex: Integer; AHandle: FPDF_ANNOTATION;
+  AFieldType: TPdfFormFieldType);
+begin
+  inherited Create;
+  FPage := APage;
+  FAnnotIndex := AAnnotIndex;
+  FHandle := AHandle;
+  FFieldType := AFieldType;
+end;
+
+destructor TPdfFormField.Destroy;
+begin
+  if FHandle <> nil then
+    FPDFPage_CloseAnnot(FHandle);
+  inherited;
+end;
+
+function TPdfFormField.GetFormHandle: FPDF_FORMHANDLE;
+begin
+  if FPage.FForm = nil then
+    raise EPdfFormException.Create('Form environment is not active');
+  Result := FPage.FForm.Handle;
+end;
+
+function TPdfFormField.GetName: string;
+begin
+  Result := ReadFormFieldText(FPDFAnnot_GetFormFieldName, GetFormHandle, FHandle);
+end;
+
+function TPdfFormField.GetValue: string;
+begin
+  Result := ReadFormFieldText(FPDFAnnot_GetFormFieldValue, GetFormHandle, FHandle);
+end;
+
+function TPdfFormField.BeginEdit: FPDF_FORMHANDLE;
+begin
+  Result := GetFormHandle;
+  if not FPDF_BoolToBoolean(FORM_SetFocusedAnnot(Result, FHandle)) then
+    raise EPdfFormException.CreateFmt('Form field "%s" could not be focused', [Name]);
+end;
+
+procedure TPdfFormField.EndEdit(AForm: FPDF_FORMHANDLE);
+begin
+  // Killing the focus commits the edit into the field value
+  FORM_ForceToKillFocus(AForm);
+end;
+
+procedure TPdfFormField.RequireWritable;
+begin
+  if IsReadOnly then
+    raise EPdfFormException.CreateFmt('Form field "%s" is read-only', [Name]);
+end;
+
+procedure TPdfFormField.RequireChoiceField;
+begin
+  if not (FFieldType in [fftComboBox, fftListBox]) then
+    raise EPdfFormException.CreateFmt('Form field "%s" is not a combo box or list box', [Name]);
+end;
+
+procedure TPdfFormField.SetValue(const AValue: string);
+var
+  LForm: FPDF_FORMHANDLE;
+begin
+  // Text fields and combo boxes that allow typing own an edit control
+  if not ((FFieldType = fftTextField) or
+    ((FFieldType = fftComboBox) and ((GetFlags and FPDF_FORMFLAG_CHOICE_EDIT) <> 0))) then
+    raise EPdfFormException.CreateFmt('Form field "%s" does not accept text', [Name]);
+  RequireWritable;
+
+  LForm := BeginEdit;
+  try
+    // Returns False for an empty field; the replace below still works then
+    FORM_SelectAllText(LForm, FPage.Handle);
+    FORM_ReplaceSelection(LForm, FPage.Handle, FPDF_WIDESTRING(PWideChar(AValue)));
+  finally
+    EndEdit(LForm);
+  end;
+end;
+
+function TPdfFormField.GetChecked: Boolean;
+begin
+  if not (FFieldType in [fftCheckBox, fftRadioButton]) then
+    raise EPdfFormException.CreateFmt('Form field "%s" is not a check box or radio button', [Name]);
+  Result := FPDF_BoolToBoolean(FPDFAnnot_IsChecked(GetFormHandle, FHandle));
+end;
+
+procedure TPdfFormField.SetChecked(AValue: Boolean);
+var
+  LForm: FPDF_FORMHANDLE;
+  LRect: TRectF;
+  LX, LY: Double;
+begin
+  if GetChecked = AValue then
+    Exit;
+  RequireWritable;
+  if (FFieldType = fftRadioButton) and not AValue then
+    raise EPdfFormException.CreateFmt(
+      'Radio button "%s" cannot be unchecked, check another button of the group', [Name]);
+
+  // PDFium has no setter for the state. A click in the middle of the widget
+  // does what a user would do, including the radio group logic.
+  LRect := GetRect;
+  LX := (LRect.Left + LRect.Right) / 2;
+  LY := (LRect.Top + LRect.Bottom) / 2;
+  LForm := GetFormHandle;
+  try
+    FORM_OnLButtonDown(LForm, FPage.Handle, 0, LX, LY);
+    FORM_OnLButtonUp(LForm, FPage.Handle, 0, LX, LY);
+  finally
+    EndEdit(LForm);
+  end;
+  if GetChecked <> AValue then
+    raise EPdfFormException.CreateFmt('The state of form field "%s" could not be changed', [Name]);
+end;
+
+function TPdfFormField.GetOptionCount: Integer;
+begin
+  RequireChoiceField;
+  // -1 means there is no option list
+  Result := Max(0, FPDFAnnot_GetOptionCount(GetFormHandle, FHandle));
+end;
+
+function TPdfFormField.GetOption(AIndex: Integer): string;
+var
+  LBytes: FPDF_DWORD;
+  LBuffer: TArray<WideChar>;
+begin
+  if (AIndex < 0) or (AIndex >= GetOptionCount) then
+    raise EPdfFormException.CreateFmt('Option index out of range: %d (valid range: 0-%d)',
+      [AIndex, GetOptionCount - 1]);
+  Result := '';
+  LBytes := FPDFAnnot_GetOptionLabel(GetFormHandle, FHandle, AIndex, nil, 0);
+  if LBytes <= SizeOf(WideChar) then
+    Exit;
+  SetLength(LBuffer, LBytes div SizeOf(WideChar));
+  FPDFAnnot_GetOptionLabel(GetFormHandle, FHandle, AIndex, @LBuffer[0], LBytes);
+  SetString(Result, PWideChar(@LBuffer[0]), Length(LBuffer) - 1);
+end;
+
+function TPdfFormField.GetIsMultiSelect: Boolean;
+begin
+  Result := (FFieldType = fftListBox) and ((GetFlags and FPDF_FORMFLAG_CHOICE_MULTI_SELECT) <> 0);
+end;
+
+function TPdfFormField.IsOptionSelected(AIndex: Integer): Boolean;
+begin
+  if (AIndex < 0) or (AIndex >= GetOptionCount) then
+    raise EPdfFormException.CreateFmt('Option index out of range: %d (valid range: 0-%d)',
+      [AIndex, GetOptionCount - 1]);
+  Result := FPDF_BoolToBoolean(FPDFAnnot_IsOptionSelected(GetFormHandle, FHandle, AIndex));
+end;
+
+procedure TPdfFormField.SetOptionSelected(AIndex: Integer; ASelected: Boolean);
+var
+  LForm: FPDF_FORMHANDLE;
+begin
+  if (AIndex < 0) or (AIndex >= GetOptionCount) then
+    raise EPdfFormException.CreateFmt('Option index out of range: %d (valid range: 0-%d)',
+      [AIndex, GetOptionCount - 1]);
+  RequireWritable;
+  if IsOptionSelected(AIndex) = ASelected then
+    Exit;
+
+  LForm := BeginEdit;
+  try
+    if not FPDF_BoolToBoolean(FORM_SetIndexSelected(LForm, FPage.Handle, AIndex,
+      BooleanToFPDF_Bool(ASelected))) then
+      raise EPdfFormException.CreateFmt('Option %d of form field "%s" could not be changed',
+        [AIndex, Name]);
+  finally
+    EndEdit(LForm);
+  end;
+end;
+
+function TPdfFormField.GetSelectedIndex: Integer;
+var
+  I: Integer;
+begin
+  for I := 0 to GetOptionCount - 1 do
+    if IsOptionSelected(I) then
+      Exit(I);
+  Result := -1;
+end;
+
+procedure TPdfFormField.SetSelectedIndex(AValue: Integer);
+var
+  I: Integer;
+begin
+  if (AValue < -1) or (AValue >= GetOptionCount) then
+    raise EPdfFormException.CreateFmt('Option index out of range: %d (valid range: -1-%d)',
+      [AValue, GetOptionCount - 1]);
+  RequireWritable;
+  if (AValue = -1) and (FFieldType = fftComboBox) then
+    raise EPdfFormException.CreateFmt('Combo box "%s" always keeps one option selected', [Name]);
+  for I := 0 to GetOptionCount - 1 do
+    if (I <> AValue) and IsOptionSelected(I) and (FFieldType = fftListBox) then
+      SetOptionSelected(I, False);
+  if AValue >= 0 then
+    SetOptionSelected(AValue, True);
+end;
+
+function TPdfFormField.GetFlags: Integer;
+begin
+  Result := FPDFAnnot_GetFormFieldFlags(GetFormHandle, FHandle);
+end;
+
+function TPdfFormField.GetIsReadOnly: Boolean;
+begin
+  Result := (GetFlags and FPDF_FORMFLAG_READONLY) <> 0;
+end;
+
+function TPdfFormField.GetIsRequired: Boolean;
+begin
+  Result := (GetFlags and FPDF_FORMFLAG_REQUIRED) <> 0;
+end;
+
+function TPdfFormField.GetRect: TRectF;
+var
+  LRect: FS_RECTF;
+begin
+  if not FPDF_BoolToBoolean(FPDFAnnot_GetRect(FHandle, @LRect)) then
+    Exit(TRectF.Empty);
+  Result.Left := LRect.Left;
+  Result.Top := LRect.Top;
+  Result.Right := LRect.Right;
+  Result.Bottom := LRect.Bottom;
+end;
+
+{ TPdfForm }
+
+constructor TPdfForm.Create(ADocument: TPdfDocument);
+begin
+  inherited Create;
+  FDocument := ADocument;
+  FPages := TList<TPdfPage>.Create;
+  FInvalidateListeners := TList<TPdfFormInvalidateEvent>.Create;
+  // PDFium null-checks every callback, so only the ones we use are set
+  FillChar(FFillInfo, SizeOf(FFillInfo), 0);
+  FFillInfo.Info.Version := 1;
+  FFillInfo.Info.Invalidate := InvalidateCallback;
+  FFillInfo.Info.OnChange := ChangeCallback;
+  FFillInfo.Form := Self;
+  FHandle := FPDFDOC_InitFormFillEnvironment(FDocument.Handle, @FFillInfo.Info);
+  if FHandle = nil then
+    raise EPdfFormException.Create('Failed to initialize the form fill environment');
+end;
+
+destructor TPdfForm.Destroy;
+var
+  LPage: TPdfPage;
+begin
+  if FPages <> nil then
+  begin
+    for LPage in FPages.ToArray do
+      DetachPage(LPage);
+    FPages.Free;
+  end;
+  if FHandle <> nil then
+    FPDFDOC_ExitFormFillEnvironment(FHandle);
+  FInvalidateListeners.Free;
+  inherited;
+end;
+
+procedure TPdfForm.AttachPage(APage: TPdfPage);
+begin
+  if APage.FForm = Self then
+    Exit;
+  FORM_OnAfterLoadPage(APage.Handle, FHandle);
+  APage.FForm := Self;
+  FPages.Add(APage);
+end;
+
+procedure TPdfForm.DetachPage(APage: TPdfPage);
+begin
+  if APage.FForm <> Self then
+    Exit;
+  // Fields use the form handle, so they go with the registration
+  APage.FreeFormFields;
+  FORM_OnBeforeClosePage(APage.Handle, FHandle);
+  APage.FForm := nil;
+  FPages.Remove(APage);
+end;
+
+function TPdfForm.FindPage(AHandle: FPDF_PAGE): TPdfPage;
+var
+  LPage: TPdfPage;
+begin
+  for LPage in FPages do
+    if LPage.Handle = AHandle then
+      Exit(LPage);
+  Result := nil;
+end;
+
+procedure TPdfForm.AddInvalidateListener(const AListener: TPdfFormInvalidateEvent);
+begin
+  FInvalidateListeners.Add(AListener);
+end;
+
+procedure TPdfForm.RemoveInvalidateListener(const AListener: TPdfFormInvalidateEvent);
+begin
+  FInvalidateListeners.Remove(AListener);
+end;
+
+function TPdfForm.KillFocus: Boolean;
+begin
+  Result := FPDF_BoolToBoolean(FORM_ForceToKillFocus(FHandle));
+end;
+
+class procedure TPdfForm.InvalidateCallback(AInfo: PFPDF_FORMFILLINFO; APage: FPDF_PAGE;
+  ALeft, ATop, ARight, ABottom: Double);
+var
+  LForm: TPdfForm;
+  LRect: TRectF;
+  LPage: TPdfPage;
+  LListener: TPdfFormInvalidateEvent;
+begin
+  try
+    LForm := PFormFillInfo(AInfo)^.Form;
+    // PDFium passes FX_RECT order here: ATop can hold the smaller Y
+    LRect.Left := Min(ALeft, ARight);
+    LRect.Right := Max(ALeft, ARight);
+    LRect.Top := Max(ATop, ABottom);
+    LRect.Bottom := Min(ATop, ABottom);
+    LPage := LForm.FindPage(APage);
+    if Assigned(LForm.FOnInvalidate) then
+      LForm.FOnInvalidate(LForm, LPage, LRect);
+    // A snapshot, because a listener may add or remove listeners
+    for LListener in LForm.FInvalidateListeners.ToArray do
+      LListener(LForm, LPage, LRect);
+  except
+    // Exceptions must not unwind into PDFium
+  end;
+end;
+
+class procedure TPdfForm.ChangeCallback(AInfo: PFPDF_FORMFILLINFO);
+var
+  LForm: TPdfForm;
+begin
+  try
+    LForm := PFormFillInfo(AInfo)^.Form;
+    if Assigned(LForm.FOnChange) then
+      LForm.FOnChange(LForm);
+  except
+    // Exceptions must not unwind into PDFium
+  end;
 end;
 
 { TPageSearch }
