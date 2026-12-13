@@ -474,7 +474,9 @@ type
     function GetPage(AIndex: Integer): TPdfPage;
     function GetForm: TPdfForm;
     function GetFormType: TPdfFormType;
-    function SaveWithFlags(AStream: TStream; AMode: TPdfSaveMode; AFileVersion: Integer): Boolean;
+  protected
+    function SaveWithFlags(AStream: TStream; AMode: TPdfSaveMode;
+      AFileVersion: Integer): Boolean; virtual;
   public
     constructor Create;
     destructor Destroy; override;
@@ -510,8 +512,8 @@ type
     /// <summary>
     /// Writes the document to a file, see SaveToStream. The target must not
     /// be the file the document was loaded from, because PDFium keeps that
-    /// file open; raises EPdfSaveException in that case. A partial file is
-    /// deleted when saving fails.
+    /// file open; raises EPdfSaveException in that case. The target is
+    /// replaced only after a complete save to a sibling temporary file.
     /// </summary>
     procedure SaveToFile(const AFileName: string; AMode: TPdfSaveMode = psmFullRewrite;
       AFileVersion: Integer = 0);
@@ -638,6 +640,14 @@ type
 implementation
 
 uses
+  {$IFDEF MSWINDOWS}
+  Winapi.Windows,
+  {$ELSE}
+  Posix.Fcntl,
+  Posix.Stdio,
+  Posix.SysStat,
+  Posix.Unistd,
+  {$ENDIF}
   System.Math;
 
 function ConvertPDFCoordsToCanvas(PDFRect: TRectF; PageHeight: Double; CanvasDPI: Integer = 96): TRectF;
@@ -1076,22 +1086,80 @@ end;
 procedure TPdfDocument.SaveToFile(const AFileName: string; AMode: TPdfSaveMode;
   AFileVersion: Integer);
 var
-  LStream: TFileStream;
-  LSaved: Boolean;
+  LTargetName: string;
+  LTempName: string;
+  LHandle: THandle;
+  LStream: THandleStream;
+  LReplaced: Boolean;
+  LClosed: Boolean;
+  LCloseError: Integer;
+  {$IFNDEF MSWINDOWS}
+  LTempNameUtf8: UTF8String;
+  LTargetNameUtf8: UTF8String;
+  {$ENDIF}
 begin
   if not IsLoaded then
     raise EPdfSaveException.Create('No document loaded');
-  if (FFileName <> '') and SameFileName(ExpandFileName(FFileName), ExpandFileName(AFileName)) then
+  LTargetName := ExpandFileName(AFileName);
+  if (FFileName <> '') and SameFileName(ExpandFileName(FFileName), LTargetName) then
     raise EPdfSaveException.CreateFmt('Cannot save over the open source file: %s', [AFileName]);
-  LStream := TFileStream.Create(AFileName, fmCreate);
-  LSaved := False;
+
+  // A sibling file keeps the final replacement on the same filesystem.
+  LTempName := ExtractFilePath(LTargetName) + 'dx-pdf-save-' + TGUID.NewGuid.ToString + '.tmp';
+  {$IFDEF MSWINDOWS}
+  LHandle := CreateFileW(PWideChar(LTempName), GENERIC_WRITE, 0, nil, CREATE_NEW,
+    FILE_ATTRIBUTE_NORMAL, 0);
+  {$ELSE}
+  LTempNameUtf8 := UTF8String(LTempName);
+  LTargetNameUtf8 := UTF8String(LTargetName);
+  LHandle := Posix.Fcntl.open(PAnsiChar(LTempNameUtf8), O_WRONLY or O_CREAT or O_EXCL,
+    S_IRUSR or S_IWUSR);
+  {$ENDIF}
+  {$IFDEF MSWINDOWS}
+  if LHandle = INVALID_HANDLE_VALUE then
+  {$ELSE}
+  if Integer(LHandle) < 0 then
+  {$ENDIF}
+    raise EPdfSaveException.CreateFmt('Cannot create a temporary PDF for %s: %s',
+      [AFileName, SysErrorMessage(GetLastOSError)]);
+
+  LReplaced := False;
+  LCloseError := 0;
   try
-    SaveToStream(LStream, AMode, AFileVersion);
-    LSaved := True;
+    try
+      LStream := THandleStream.Create(LHandle);
+      try
+        SaveToStream(LStream, AMode, AFileVersion);
+      finally
+        LStream.Free;
+      end;
+    finally
+      // THandleStream does not own the handle. Report a close error only
+      // when the write itself succeeded, so it cannot hide a write error.
+      {$IFDEF MSWINDOWS}
+      LClosed := CloseHandle(LHandle);
+      {$ELSE}
+      LClosed := Posix.Unistd.close(Integer(LHandle)) = 0;
+      {$ENDIF}
+      if not LClosed then
+        LCloseError := GetLastOSError;
+    end;
+    if not LClosed then
+      raise EPdfSaveException.CreateFmt('Cannot close the temporary PDF for %s: %s',
+        [AFileName, SysErrorMessage(LCloseError)]);
+
+    {$IFDEF MSWINDOWS}
+    LReplaced := MoveFileExW(PWideChar(LTempName), PWideChar(LTargetName),
+      MOVEFILE_REPLACE_EXISTING);
+    {$ELSE}
+    LReplaced := Posix.Stdio.rename(PAnsiChar(LTempNameUtf8), PAnsiChar(LTargetNameUtf8)) = 0;
+    {$ENDIF}
+    if not LReplaced then
+      raise EPdfSaveException.CreateFmt('Cannot replace PDF %s: %s',
+        [AFileName, SysErrorMessage(GetLastOSError)]);
   finally
-    LStream.Free;
-    if not LSaved then
-      DeleteFile(AFileName);
+    if not LReplaced then
+      System.SysUtils.DeleteFile(LTempName);
   end;
 end;
 

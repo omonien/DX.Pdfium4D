@@ -51,12 +51,21 @@ type
     function Seek(const Offset: Int64; Origin: TSeekOrigin): Int64; override;
   end;
 
+  TSaveTestDocument = class(TPdfDocument)
+  strict protected
+    function SaveWithFlags(AStream: TStream; AMode: TPdfSaveMode;
+      AFileVersion: Integer): Boolean; override;
+  public
+    FailAfterWrite: Boolean;
+  end;
+
   [TestFixture]
   TPdfFormSaveTests = class
   private
-    FDocument: TPdfDocument;
+    FDocument: TSaveTestDocument;
     FReloaded: TPdfDocument;
     FSaved: TBytesStream;
+    FTempDir: string;
     FTempFile: string;
     procedure LoadWidgets;
     procedure Reload;
@@ -86,6 +95,10 @@ type
     procedure TestSaveDocumentWithoutForm;
     [Test]
     procedure TestSaveToFileRoundTrip;
+    [Test]
+    procedure TestSaveToFileReplacesExistingCopy;
+    [Test]
+    procedure TestSaveToFileWriteFailurePreservesExistingCopy;
     [Test]
     procedure TestSaveToFileOverSourceRaises;
     [Test]
@@ -159,14 +172,31 @@ begin
   Result := 0;
 end;
 
+{ TSaveTestDocument }
+
+function TSaveTestDocument.SaveWithFlags(AStream: TStream; AMode: TPdfSaveMode;
+  AFileVersion: Integer): Boolean;
+var
+  LByte: Byte;
+begin
+  if not FailAfterWrite then
+    Exit(inherited SaveWithFlags(AStream, AMode, AFileVersion));
+  // Write to the actual save stream before simulating a serialization failure.
+  LByte := $25;
+  AStream.WriteBuffer(LByte, SizeOf(LByte));
+  Result := False;
+end;
+
 { TPdfFormSaveTests }
 
 procedure TPdfFormSaveTests.Setup;
 begin
-  FDocument := TPdfDocument.Create;
+  FDocument := TSaveTestDocument.Create;
   FReloaded := TPdfDocument.Create;
   FSaved := TBytesStream.Create;
-  FTempFile := TPath.Combine(TPath.GetTempPath, 'dx-pdf-save-' + TGUID.NewGuid.ToString + '.pdf');
+  FTempDir := TPath.Combine(TPath.GetTempPath, 'dx-pdf-save-' + TGUID.NewGuid.ToString);
+  TDirectory.CreateDirectory(FTempDir);
+  FTempFile := TPath.Combine(FTempDir, 'copy.pdf');
 end;
 
 procedure TPdfFormSaveTests.TearDown;
@@ -174,8 +204,8 @@ begin
   FreeAndNil(FReloaded);
   FreeAndNil(FDocument);
   FreeAndNil(FSaved);
-  if TFile.Exists(FTempFile) then
-    TFile.Delete(FTempFile);
+  if TDirectory.Exists(FTempDir) then
+    TDirectory.Delete(FTempDir, True);
 end;
 
 procedure TPdfFormSaveTests.LoadWidgets;
@@ -315,6 +345,44 @@ begin
   FSaved.Clear;
   FReloaded.SaveToStream(FSaved);
   Assert.IsTrue(FSaved.Size > 0);
+end;
+
+procedure TPdfFormSaveTests.TestSaveToFileReplacesExistingCopy;
+begin
+  FDocument.LoadFromStream(TBytesStream.Create(CreateAcroFormPdfBytes), True);
+  FDocument.Pages[0].FormFields[CEditableFieldIndex].Value := 'First save';
+  FDocument.SaveToFile(FTempFile);
+  FDocument.Pages[0].FormFields[CEditableFieldIndex].Value := 'Replacement';
+  FDocument.SaveToFile(FTempFile);
+
+  FReloaded.LoadFromFile(FTempFile);
+  Assert.AreEqual('Replacement', FReloaded.Pages[0].FormFields[CEditableFieldIndex].Value);
+  Assert.AreEqual(1, Length(TDirectory.GetFiles(FTempDir)), 'No temporary file expected');
+end;
+
+procedure TPdfFormSaveTests.TestSaveToFileWriteFailurePreservesExistingCopy;
+var
+  LBefore: TBytes;
+  LAfter: TBytes;
+begin
+  FDocument.LoadFromStream(TBytesStream.Create(CreateAcroFormPdfBytes), True);
+  FDocument.Pages[0].FormFields[CEditableFieldIndex].Value := 'Last good copy';
+  FDocument.SaveToFile(FTempFile);
+  LBefore := TFile.ReadAllBytes(FTempFile);
+  FDocument.Pages[0].FormFields[CEditableFieldIndex].Value := 'Only in memory';
+  FDocument.FailAfterWrite := True;
+
+  Assert.WillRaise(
+    procedure
+    begin
+      FDocument.SaveToFile(FTempFile);
+    end, EPdfSaveException);
+  Assert.IsTrue(TFile.Exists(FTempFile), 'The previous copy must still exist');
+  LAfter := TFile.ReadAllBytes(FTempFile);
+  Assert.AreEqual(Length(LBefore), Length(LAfter));
+  Assert.IsTrue(CompareMem(Pointer(LBefore), Pointer(LAfter), Length(LBefore)),
+    'The previous copy must be unchanged');
+  Assert.AreEqual(1, Length(TDirectory.GetFiles(FTempDir)), 'No temporary file expected');
 end;
 
 procedure TPdfFormSaveTests.TestSaveToFileOverSourceRaises;
