@@ -86,6 +86,10 @@ type
     [Test]
     procedure TestSearchCaseSensitive;
     [Test]
+    procedure TestSearchClosesHandleWhenPageFreed;
+    [Test]
+    procedure TestSearchRepeated;
+    [Test]
     procedure TestSearchUnregistersNotifyOnFree;
 
     // --- Rendering ---
@@ -598,6 +602,62 @@ begin
     Assert.AreEqual(0, NotifyCount(LPage), 'Freed search must unregister its notify');
   finally
     // Destroys the page; must not call into the freed search
+    LDocument.Free;
+  end;
+end;
+
+function SearchHandle(const ASearch: IPageSearch): FPDF_SCHHANDLE;
+var
+  LContext: TRttiContext;
+  LField: TRttiField;
+begin
+  LField := LContext.GetType(TPageSearch).GetField('FHandleSearch');
+  Assert.IsNotNull(LField, 'TPageSearch.FHandleSearch not found via RTTI');
+  Result := LField.GetValue(ASearch as TPageSearch).AsType<FPDF_SCHHANDLE>;
+end;
+
+procedure TPdfExtendedTests.TestSearchClosesHandleWhenPageFreed;
+// Regression test for #29: a search that outlives its page must release its
+// PDFium search handle before the text page is closed.
+var
+  LDocument: TPdfDocument;
+  LSearch: IPageSearch;
+begin
+  LDocument := TPdfDocument.Create;
+  try
+    LDocument.LoadFromFile(FTextPdfPath);
+    LSearch := LDocument.Pages[0].FindStart('Hello', 0, 0);
+    Assert.IsTrue(SearchHandle(LSearch) <> nil, 'Search must hold a handle');
+    Assert.IsTrue(LSearch.FindNext, 'Should find "Hello"');
+  finally
+    LDocument.Free;
+  end;
+  Assert.IsTrue(SearchHandle(LSearch) = nil, 'Handle must be closed when the page is freed');
+  Assert.IsFalse(LSearch.FindNext, 'Search on a freed page must return False');
+  Assert.AreEqual(0, LSearch.GetCount, 'Search on a freed page must return 0');
+  LSearch := nil;
+end;
+
+procedure TPdfExtendedTests.TestSearchRepeated;
+// Regression test for #29: many searches on the same page each open and
+// close their own handle.
+var
+  LDocument: TPdfDocument;
+  LPage: TPdfPage;
+  LSearch: IPageSearch;
+  I: Integer;
+begin
+  LDocument := TPdfDocument.Create;
+  try
+    LDocument.LoadFromFile(FTextPdfPath);
+    LPage := LDocument.Pages[0];
+    for I := 1 to 1000 do
+    begin
+      LSearch := LPage.FindStart('World', 0, 0);
+      Assert.IsTrue(LSearch.FindNext, Format('Search %d should find "World"', [I]));
+    end;
+    LSearch := nil;
+  finally
     LDocument.Free;
   end;
 end;

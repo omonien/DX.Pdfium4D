@@ -69,6 +69,7 @@ type
     FHandleSearch: FPDF_SCHHANDLE;
     FPage: TPdfPage;
     FNotify: TSearchNotify;
+    procedure CloseHandle;
     procedure NotifyHandle;
   public
     function FindNext: Boolean;
@@ -717,13 +718,13 @@ end;
 
 destructor TPdfPage.Destroy;
 begin
+  // Notify search instances first, their search handles depend on the text page
+  for var Notify in FSearchNotifies do
+    Notify();
   if FHandleText <> nil then
     FPDFText_ClosePage(FHandleText);
   if FHandle <> nil then
     FPDF_ClosePage(FHandle);
-  // Notify search instancies
-  for var Notify in FSearchNotifies do
-    Notify();
   FSearchNotifies.Free;
   inherited;
 end;
@@ -888,7 +889,17 @@ destructor TPageSearch.Destroy;
 begin
   if Assigned(FPage) then
     FPage.RemoveSearchNotify(FNotify);
+  CloseHandle;
   inherited;
+end;
+
+procedure TPageSearch.CloseHandle;
+begin
+  if FHandleSearch <> nil then
+  begin
+    FPDFText_FindClose(FHandleSearch);
+    FHandleSearch := nil;
+  end;
 end;
 
 function TPageSearch.FindNext: Boolean;
@@ -921,6 +932,7 @@ end;
 
 procedure TPageSearch.NotifyHandle;
 begin
+  CloseHandle;
   FPage := nil;
 end;
 
